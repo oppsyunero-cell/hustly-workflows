@@ -1,0 +1,109 @@
+{
+  "captured": "2026-12-16",
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "source": "https://www.hustlyspace.com/",
+  "publisher": "hustly.space",
+  "method": "Chrome rendered UI, visible text and control destinations. No private account identifiers. Counts are a point-in-time observation.",
+  "home": {
+    "summary": "Showing 1–10 of 212 competitions",
+    "status": [
+      "Upcoming",
+      "0",
+      "Open",
+      "13",
+      "Ongoing",
+      "34",
+      "Completed",
+      "165"
+    ],
+    "types": [
+      "Hackathon",
+      "67",
+      "Case Competition",
+      "56",
+      "Pitch / Startup",
+      "45",
+      "Debate / MUN",
+      "3",
+      "Research / Paper",
+      "41"
+    ]
+  },
+  "signup": {
+    "actions": [
+      "Sign Up",
+      "Create your free account"
+    ],
+    "destination": "/auth/login",
+    "result": "Login account",
+    "loginControls": [
+      "EN",
+      "Forgot password?",
+      "Login",
+      "Sign in with Google",
+      "Create my account"
+    ],
+    "fields": [
+      "First name",
+      "Last name",
+      "Enter your email...",
+      "Enter your password..."
+    ],
+    "formButtons": [
+      "EN",
+      "Sign up",
+      "Login",
+      "Privacy Policy",
+      "Terms and Conditions"
+    ],
+    "repeated": true
+  },
+  "competition": {
+    "title": "MIT $50K Vietnam Entrepreneurship Competition",
+    "team": "Vietnam · Team 3–5",
+    "register": [
+      "Please login to join the competition",
+      "You will be redirected to the login page",
+      "Cancel",
+      "Confirm"
+    ],
+    "confirmedLoginPath": "/auth/login?next=%2F",
+    "teamMatch": "/competition/9a2852c8-a876-4a7d-aa47-3ce5f9a909fe/pool",
+    "teamLoginNext": "/competition/9a2852c8-a876-4a7d-aa47-3ce5f9a909fe/pool",
+    "organizerNavigation": "https://www.mit50kvn.org.vn/",
+    "registration": "Registration closes · 31/12/2026 23:59",
+    "guestTeamAction": "Sign in to join this team",
+    "memberTeamAction": "Request to join",
+    "rounds": "/competition/9a2852c8-a876-4a7d-aa47-3ce5f9a909fe/pool?tab=rounds"
+  },
+  "signedIn": {
+    "path": "/your-activities",
+    "tabs": [
+      "Competitions",
+      "Projects"
+    ],
+    "list": "Competitions You’ve Joined",
+    "detail": "Applications closed",
+    "memberArea": "My team",
+    "registration": "Registered",
+    "roundLabels": [
+      "Not submitted",
+      "Not taking part in this round"
+    ]
+  },
+  "projects": {
+    "route": "/projects",
+    "firstStep": [
+      "Step 1 of 2",
+      "Role you're applying for*",
+      "Relevant skills (optional)",
+      "Why do you want to join? (optional)"
+    ],
+    "createNext": "/projects?create=1"
+  },
+  "dates": [
+    "Vietnam AI Innovation",
+    "23d left",
+    "17/07 – 19/07/26"
+  ]
+}
