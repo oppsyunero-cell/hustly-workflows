@@ -1,0 +1,33 @@
+# Hustly · Competition workspace
+
+Bản web độc lập phục vụ thử nghiệm quy trình đăng ký. [Báo cáo khảo sát](AUDIT.md) và [bằng chứng công khai](workflow-evidence.json) mô tả trang gốc. Bản mới không kết nối vào tài khoản hay hệ thống sản xuất của Hustly Space.
+
+## Chạy trên máy
+
+Dùng Node.js 24.10 trở lên. Bản này đã được kiểm tra trên Windows với Node.js 26.14.0 và Chrome.
+
+1. Giải nén nếu đang dùng ZIP. Mở **Start-Hustly.cmd** trên Windows hoặc chạy `npm start` tại thư mục chứa server.js. Giao diện đã được biên dịch sẵn trong public. Bản chạy thử không cần tải thêm gói.
+2. Mở [http://127.0.0.1:4173](http://127.0.0.1:4173). Giữ tiến trình máy chủ hoạt động trong khi thử.
+3. Chọn **Get started**, nhập địa chỉ mẫu như `alex@example.test`, lấy mã 6 số hiện ở ô Local preview và xác nhận. Mở My account để thay tên hiển thị hoặc chọn sở thích.
+
+**Chế độ thử không chứng minh quyền sở hữu email.** Người dùng máy có thể đọc mã cho địa chỉ bất kỳ. Chỉ chạy trên máy riêng và dùng thông tin giả. Không công bố cổng này qua mạng. Dữ liệu thử lưu trong data/sandbox.sqlite.
+
+### Thử với hai người
+
+- Cửa sổ thường chọn GreenTech Hackathon → Create team. Tên đội cần khác tên cá nhân để dễ nhận biết. Có thể bật công khai để nhận yêu cầu. Sao chép mã mời.
+- Cửa sổ ẩn danh chọn cùng cuộc thi → Join a team. Dùng tài khoản mẫu thứ hai, nhập mã hoặc gửi yêu cầu vào đội công khai.
+- Quay lại My teams ở cửa sổ đầu, chọn Refresh rồi mở đội. Nếu có yêu cầu thì Accept. Kiểm tra danh sách, chọn Register team và xác nhận. Nếu đang mở chi tiết từ trước, đóng và làm mới danh sách.
+- Cả hai cửa sổ đều thấy biên nhận trong My events. Trưởng đội có thể nộp URL dự án. Thành viên chỉ xem. Dùng Future Forms để thử đăng ký cá nhân. Saved chỉ là dấu trang.
+
+### Gửi mã qua SMTP
+
+Chạy `npm ci`, sao chép .env.example thành .env và cấu hình SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS và MAIL_FROM do nhà cung cấp email cấp. Khởi động lại máy chủ. Không gửi thông tin bí mật qua chat hoặc Git. Cổng 465 dùng TLS trực tiếp, cổng 587 yêu cầu STARTTLS. Thư chỉ gửi khi yêu cầu mã. Khi có SMTP, phản hồi API không kèm mã và tài khoản lưu riêng trong data/members.sqlite.
+
+Mã hết hạn sau 10 phút, tối đa 5 lần nhập cho một mã, gửi lại sau 30 giây. Phiên kéo dài tối đa 7 ngày. Máy chủ dùng SQLite và chỉ lắng nghe trên 127.0.0.1. Nếu triển khai với proxy HTTPS, đặt APP_ORIGIN đúng URL gốc không có dấu gạch cuối và giữ nguyên Host. Chế độ production yêu cầu SMTP và HTTPS. Đây là bản thử một tiến trình. Trước khi đưa vào sử dụng thật cần thay dữ liệu mẫu, tích hợp quy trình xét duyệt của ban tổ chức, kiểm tra cấu hình giới hạn theo IP sau proxy và vận hành lưu trữ, sao lưu, bảo vệ dữ liệu. Mã OTP và bộ đếm giới hạn nằm trong bộ nhớ tiến trình.
+
+### Phát triển và kiểm thử
+
+- `npm ci` cài gói theo package-lock.json. `npm run build` biên dịch React, Tailwind và phông chữ. `npm run build -- --art` dựng lại tranh minh họa bằng mã trong src/art.js.
+- `npm test` chạy ba nhóm kiểm thử trên cơ sở dữ liệu tạm, với máy chủ SMTP thử nội bộ có TLS. Không gửi thư ra ngoài.
+- `npm run browser` cần Chrome trên máy. Lệnh thử luồng hai tài khoản với màn hình máy tính và điện thoại.
+- Các hạn mẫu được tính từ lần khởi chạy đầu trên từng cơ sở dữ liệu, sau đó giữ nguyên. Thời gian hiển thị theo giờ Việt Nam. Xem events.js để thay bộ dữ liệu và server.js để kiểm tra quy tắc đăng ký.

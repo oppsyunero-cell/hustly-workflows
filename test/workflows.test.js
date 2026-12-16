@@ -1,0 +1,175 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { writeFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { SMTPServer } from 'smtp-server'
+async function boot(t, port, overrides = {}) {
+  const base = 'http://127.0.0.1:' + port
+  const env = {
+    ...process.env,
+    DB_PATH: ':memory:',
+    PORT: String(port),
+    NODE_ENV: 'test',
+    SMTP_HOST: '',
+    SMTP_USER: '',
+    SMTP_PASS: '',
+    APP_ORIGIN: '',
+    ...overrides,
+  }
+  const child = spawn(process.execPath, ['server.js'], {
+    env,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  t.after(() => child.kill())
+  await Promise.race([
+    once(child.stdout, 'data'),
+    once(child, 'exit').then(() => {
+      throw Error('Server startup failed')
+    }),
+  ])
+  return async (body, cookie = '', status = 200) => {
+    const r = await fetch(base + '/api', {
+      method: body ? 'POST' : 'GET',
+      headers: { origin: base, cookie, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const data = await r.json()
+    assert.equal(r.status, status, data.error || body?.op)
+    return { ...data, cookie: r.headers.get('set-cookie')?.split(';')[0] }
+  }
+}
+test('OTP verification, resend limit, invalidation and session revocation', async (t) => {
+  const api = await boot(t, 4361),
+    email = 'a@example.test'
+  await api({ op: 'save', eid: 'green', on: true }, '', 401)
+  const { id, preview } = await api({ op: 'otp', email })
+  await api({ op: 'otp', email }, '', 429)
+  const verify = { op: 'verify', id, email, code: preview }
+  await api({ ...verify, email: 'b@example.test' }, '', 400)
+  await api({ ...verify, code: 'bad' }, '', 400)
+  const { cookie, user } = await api(verify)
+  assert.equal(user.email, email)
+  await api(verify, '', 400)
+  await api({ op: 'logout' }, cookie)
+  assert.equal((await api(null, cookie)).user, null)
+  const other = await api({ op: 'otp', email: 'c@example.test' })
+  for (let i = 0; i < 5; i++)
+    await api(
+      { ...verify, id: other.id, email: 'c@example.test', code: 'bad' },
+      '',
+      400,
+    )
+  await api(
+    { ...verify, id: other.id, email: 'c@example.test', code: other.preview },
+    '',
+    400,
+  )
+})
+test('Roster invariants, isolation, invitation, approval, submission and event ownership', async (t) => {
+  const api = await boot(t, 4362)
+  async function account(email) {
+    const { id, preview } = await api({ op: 'otp', email })
+    return api({ op: 'verify', email, id, code: preview })
+  }
+  const [a, b, c] = await Promise.all(
+    ['captain', 'second', 'outsider'].map((n) => account(n + '@example.test')),
+  )
+  const call = (account, op, data = {}, status) =>
+    api({ op, eid: 'green', ...data }, account.cookie, status)
+  await call(a, 'save', { on: true })
+  assert.deepEqual((await api(null, c.cookie)).saved, [])
+  await call(a, 'profile', { name: 'Demo', tags: ['Design'] })
+  const draft = (await call(a, 'create', { name: 'North', public: true }))
+    .teams[0]
+  assert.equal(draft.registered, null)
+  assert.ok(!JSON.stringify(await api(null, c.cookie)).includes(draft.code))
+  await call(a, 'register', { roster: [a.user.id] }, 400)
+  await call(b, 'join', { eid: 'brand', code: draft.code }, 400)
+  await call(b, 'join', { code: draft.code })
+  await call(b, 'join', { code: draft.code }, 400)
+  await call(b, 'register', {}, 403)
+  await call(b, 'leave')
+  await call(b, 'request', { tid: draft.id })
+  assert.equal((await api(null, a.cookie)).teams[0].requests[0].id, b.user.id)
+  await call(a, 'accept', { uid: b.user.id })
+  await call(a, 'register', { roster: [a.user.id] }, 400)
+  const reg = await call(a, 'register', { roster: [a.user.id, b.user.id] })
+  assert.ok(reg.teams[0].registered)
+  const visible = await api(null, b.cookie)
+  assert.equal(visible.teams[0].registered, reg.teams[0].registered)
+  assert.deepEqual(visible.saved, [])
+  assert.deepEqual(visible.pending, [])
+  await call(c, 'join', { code: draft.code }, 400)
+  await call(b, 'leave', {}, 400)
+  await call(b, 'submit', { link: 'https://example.org' }, 400)
+  await call(a, 'submit', { link: 'javascript:void(0)' }, 400)
+  await call(a, 'submit', { link: 'https://example.org' })
+  assert.equal(
+    (await api(null, b.cookie)).teams[0].entry,
+    'https://example.org',
+  )
+  assert.deepEqual((await api(null, c.cookie)).teams, [])
+  await call(c, 'solo', { eid: 'mit' }, 400)
+  await call(c, 'solo', { eid: 'green' }, 400)
+  await call(c, 'solo', { eid: 'shape' })
+  await call(c, 'solo', { eid: 'shape' }, 400)
+  assert.deepEqual(
+    (await api(null, c.cookie)).teams.map((t) => t.eid),
+    ['shape'],
+  )
+})
+test('SMTP STARTTLS to a local inbox, verify delivered code with no preview', async (t) => {
+  const { generate } = await import('selfsigned')
+  const temp = mkdtempSync(join(tmpdir(), 'hustly-mail-'))
+  const key = join(temp, 'key.pem'),
+    cert = join(temp, 'cert.pem')
+  t.after(() => rmSync(temp, { force: true, recursive: true }))
+  const pair = await generate([{ name: 'commonName', value: 'localhost' }], {
+    keySize: 2048,
+    extensions: [
+      { name: 'basicConstraints', cA: true },
+      {
+        name: 'subjectAltName',
+        altNames: [
+          { type: 2, value: 'localhost' },
+          { type: 7, ip: '127.0.0.1' },
+        ],
+      },
+    ],
+  })
+  writeFileSync(key, pair.private)
+  writeFileSync(cert, pair.cert)
+  let message = '',
+    recipient
+  const server = new SMTPServer({
+    key: readFileSync(key),
+    cert: readFileSync(cert),
+    disabledCommands: ['AUTH'],
+    hideSTARTTLS: false,
+    disableReverseLookup: true,
+    onData(stream, session, cb) {
+      assert.ok(session.secure)
+      recipient = session.envelope.rcptTo[0].address
+      stream.on('data', (chunk) => (message += chunk))
+      stream.on('end', cb)
+    },
+  })
+  await new Promise((ok) => server.listen(4374, '127.0.0.1', ok))
+  t.after(() => server.close())
+  const api = await boot(t, 4363, {
+    SMTP_HOST: 'localhost',
+    SMTP_PORT: '4374',
+    MAIL_FROM: 'test@hustly.example',
+    NODE_EXTRA_CA_CERTS: cert,
+  })
+  const email = 'reader@example.test'
+  const { preview, id } = await api({ op: 'otp', email })
+  assert.equal(preview, undefined)
+  assert.equal(recipient, email)
+  const code = message.match(/Enter (\d{6})/)[1]
+  assert.equal((await api({ op: 'verify', email, id, code })).user.email, email)
+})
