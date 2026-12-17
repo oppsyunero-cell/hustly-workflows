@@ -297,7 +297,7 @@ async function mockLive(t, port) {
   t.after(() => ai.close())
   await once(ai, 'listening')
   const { api, account } = await boot(t, port, {
-    SEED_DEMO: '1', AI_MODE: 'live', ANTHROPIC_API_KEY: 'local-test', ANTHROPIC_AUTH_TOKEN: '',
+    SEED_DEMO: '1', AI_MODE: 'live', OPENAI_API_KEY: '', ANTHROPIC_API_KEY: 'local-test', ANTHROPIC_AUTH_TOKEN: '',
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + ai.address().port,
   })
   const { cookie, listings: [listing] } = await account('organizer@example.test')

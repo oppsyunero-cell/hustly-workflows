@@ -34,9 +34,14 @@ Neither agent commits or pushes during the build. Claude commits once both parts
 ## API contract (POST /api, JSON, signed-in user; every response is the full snapshot)
 
 ### Snapshot additions
+At startup, `AI_MODE=simulated` forces offline simulation. Otherwise `OPENAI_API_KEY`
+takes priority over `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. Without credentials,
+the assistant runs in simulation. API errors never trigger a provider switch.
+
 ```js
 {
-  ai: 'live' | 'simulated',          // simulated = no ANTHROPIC_API_KEY; UI shows a small "Simulated AI" badge
+  ai: 'live' | 'simulated',          // UI shows a small "Simulated AI" badge in simulation
+  aiProvider: 'openai' | 'anthropic' | 'simulated',
   events: [ ...existing,             // published organizer listings are appended, shape below
     { id: 'L12', title, host, type, location, min, max, closes, round, prize, currency, about,
       art: 'orbit',                  // file name in public/ without .webp; UI should prefer e.art when present

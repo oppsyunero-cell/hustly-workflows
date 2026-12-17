@@ -1,16 +1,29 @@
 // AI organizer assistant: drafting listings, answering participant questions, pre-screening submissions.
-// Live mode calls Claude when ANTHROPIC_API_KEY (or another SDK credential) is set; otherwise a
-// deterministic simulation keeps every flow clickable and testable offline.
+// Select one provider at startup. The simulation keeps all flows available offline.
 import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
+import OpenAI from 'openai'
+import { zodTextFormat } from 'openai/helpers/zod'
 import { z } from 'zod'
 
+export function selectProvider(env) {
+  if (env.AI_MODE === 'simulated') return 'simulated'
+  if (env.OPENAI_API_KEY) return 'openai'
+  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return 'anthropic'
+  return 'simulated'
+}
+
 const env = process.env
-export const live =
-  env.AI_MODE !== 'simulated' &&
-  Boolean(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN)
-const model = env.AI_MODEL || 'claude-opus-5-5'
-const client = live && new Anthropic({ timeout: 120000, maxRetries: 1 })
+export const provider = selectProvider(env)
+export const live = provider !== 'simulated'
+const SDK = provider === 'openai' ? OpenAI : Anthropic
+const model = provider === 'openai'
+  ? env.OPENAI_MODEL || 'gpt-5.4-mini'
+  : env.AI_MODEL || 'claude-opus-5-5'
+const client = live && new SDK({
+  timeout: 120000, maxRetries: 1,
+  ...(provider === 'openai' && { logLevel: 'off' }),
+})
 const day = 86400000
 const fail = (message, status) => Object.assign(Error(message), { status })
 
@@ -110,35 +123,58 @@ export function checks(d, now = Date.now()) {
   return out
 }
 
-// ---------- Claude calls ----------
+// ---------- structured model calls ----------
 async function call(system, content, schema, effort) {
-  let r
+  let parsed, refused, incomplete
   try {
-    r = await client.beta.messages.parse({
-      model,
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort, format: betaZodOutputFormat(schema) },
-      system,
-      messages: [{ role: 'user', content }],
-    })
+    if (provider === 'openai') {
+      const reasoning = /^(?:gpt-[56](?:\.|-|$)|o[134](?:-|$))/.test(model) &&
+        !/-(?:chat|pro)(?:-|$)/.test(model)
+      const r = await client.responses.parse({
+        model,
+        instructions: system,
+        input: content,
+        store: false,
+        max_output_tokens: 16000,
+        ...(reasoning && { reasoning: { effort } }),
+        text: { format: zodTextFormat(schema, 'organizer') },
+      })
+      refused = r.output.some((item) =>
+        item.type === 'message' && item.content.some((part) => part.type === 'refusal'))
+      incomplete = r.status === 'incomplete'
+      parsed = r.output_parsed
+    } else {
+      const r = await client.beta.messages.parse({
+        model,
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort, format: betaZodOutputFormat(schema) },
+        system,
+        messages: [{ role: 'user', content }],
+      })
+      refused = r.stop_reason === 'refusal'
+      incomplete = r.stop_reason === 'max_tokens'
+      parsed = r.parsed_output
+    }
   } catch (e) {
-    if (e instanceof Anthropic.RateLimitError)
+    if (e instanceof SDK.RateLimitError)
       throw fail('AI is busy right now. Wait a minute and try again.', 429)
-    if (e instanceof Anthropic.AuthenticationError)
+    if (e instanceof SDK.AuthenticationError)
       throw fail('AI is not configured correctly on this server.', 503)
-    if (e instanceof Anthropic.APIConnectionError)
+    if (e instanceof SDK.APIConnectionError)
       throw fail('Could not reach the AI service. Try again.', 503)
-    if (e instanceof Anthropic.APIError)
+    if (e instanceof SDK.APIError)
       throw fail('The AI service returned an error. Try again.', 502)
+    if (provider === 'openai' && (e instanceof SyntaxError || e instanceof z.ZodError))
+      throw fail('AI response was incomplete. Try a shorter text.', 502)
     throw e
   }
-  if (r.stop_reason === 'refusal')
+  if (refused)
     throw fail('AI declined this request. Edit the text and try again.', 422)
-  if (r.stop_reason === 'max_tokens' || !r.parsed_output)
+  if (incomplete || !parsed)
     throw fail('AI response was incomplete. Try a shorter text.', 502)
-  return r.parsed_output
+  return parsed
 }
 const guard = (s) => String(s).replace(/</g, '‹')
 
@@ -160,7 +196,11 @@ const DraftSchema = (types) =>
     judging: z.array(
       z.object({ criterion: z.string(), weight: z.number().int(), description: z.string() }),
     ),
-    faq: z.array(z.object({ q: z.string(), a: z.string(), qid: z.number().int().optional() })),
+    faq: z.array(z.object({
+      q: z.string(), a: z.string(),
+      // OpenAI requires every key. normalize() omits null IDs just like absent ones.
+      qid: provider === 'openai' ? z.number().int().nullable() : z.number().int().optional(),
+    })),
     issues: z.array(
       z.object({
         severity: z.enum(['blocker', 'warning']),
@@ -201,7 +241,7 @@ export async function revise({ rules, conflicts, ...current }, note, brief, type
     const d = structuredClone(current)
     d.issues = [
       ...d.issues.filter((i) => !i.message.startsWith('Simulated AI')),
-      { severity: 'warning', field: 'summary', message: 'Simulated AI noted your instruction but cannot apply it: "' + text(note, 120) + '". Set ANTHROPIC_API_KEY for live revisions.' },
+      { severity: 'warning', field: 'summary', message: 'Simulated AI noted your instruction but cannot apply it: "' + text(note, 120) + '". Set OPENAI_API_KEY or ANTHROPIC_API_KEY for live revisions.' },
     ]
     return normalize({ ...d, rules }, types)
   }
@@ -387,7 +427,7 @@ function simConflicts(rules) {
 function simDraft(brief, types, now) {
   const lines = brief.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
   const lower = brief.toLowerCase()
-  const issues = [{ severity: 'warning', field: 'summary', message: 'Simulated AI: this draft was made by simple rules. Set ANTHROPIC_API_KEY for a real AI draft.' }]
+  const issues = [{ severity: 'warning', field: 'summary', message: 'Simulated AI: this draft was made by simple rules. Set OPENAI_API_KEY or ANTHROPIC_API_KEY for a real AI draft.' }]
   const dates = [...brief.matchAll(datePattern)]
     .map(isoDate)
     .filter(validDate)
@@ -455,7 +495,7 @@ function simReview(listing, e) {
       const score = Math.max(1, Math.min(5, 1 + Math.floor(pitch.length / 250) + Math.min(2, overlap)))
       return { criterion: j.criterion, score, reason: `Simulated: ${pitch.length} characters, ${overlap} keyword match(es) with this criterion.` }
     }),
-    summary: 'Simulated review based on pitch length and keywords. Set ANTHROPIC_API_KEY for a real AI review.',
+    summary: 'Simulated review based on pitch length and keywords. Set OPENAI_API_KEY or ANTHROPIC_API_KEY for a real AI review.',
     flags,
   }
 }

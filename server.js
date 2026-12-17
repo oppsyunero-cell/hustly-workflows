@@ -251,6 +251,7 @@ function snapshot(u) {
   return {
     events: allEvents(),
     ai: ai.live ? 'live' : 'simulated',
+    aiProvider: ai.provider,
     listings: all(
       'SELECT * FROM listings WHERE owner=? ORDER BY updated DESC',
       uid,

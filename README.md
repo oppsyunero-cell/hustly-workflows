@@ -6,7 +6,8 @@ Bản web độc lập phục vụ thử nghiệm quy trình đăng ký. [Báo c
 
 Trợ lý AI cho ban tổ chức: dán mô tả thô → AI soạn tin đăng đầy đủ và chỉ ra mâu thuẫn → đăng → AI trả lời câu hỏi thí sinh từ tin đăng → AI sàng lọc bài nộp theo rubric, gắn cờ bài cần xem lại. Xem [PLAN.md](PLAN.md).
 
-- Đặt `ANTHROPIC_API_KEY` trong `.env` để dùng AI thật (mặc định `claude-opus-5-5`). Không có khóa thì ứng dụng chạy bản mô phỏng theo quy tắc, có nhãn "Simulated AI".
+- Máy chủ ưu tiên `OPENAI_API_KEY` trong `.env` (mặc định `OPENAI_MODEL=gpt-5.4-mini`). Nếu không có khóa OpenAI, máy chủ dùng `ANTHROPIC_API_KEY` hoặc `ANTHROPIC_AUTH_TOKEN` (mặc định `AI_MODEL=claude-opus-5-5`). Khi API báo lỗi, máy chủ giữ nguyên nhà cung cấp đã chọn.
+- Không có thông tin xác thực thì ứng dụng hiển thị nhãn "Simulated AI" và chạy mô phỏng theo quy tắc. Đặt `AI_MODE=simulated` để buộc chạy mô phỏng ngay cả khi có khóa. Khởi động lại máy chủ sau khi thay đổi `.env`.
 - `SEED_DEMO=1` tạo sẵn một cuộc thi mẫu đã đăng với 6 bài nộp giả lập. Đăng nhập bằng `organizer@example.test` rồi mở Organize.
 - Triển khai thử công khai: [render.yaml](render.yaml) bật `PUBLIC_DEMO=1`. Chế độ này hiện mã đăng nhập trên màn hình, ai cũng đăng nhập được bằng email bất kỳ, nên chỉ dùng dữ liệu giả.
 - Kiểm thử: `test/organizer.test.js` chạy toàn bộ luồng ở chế độ mô phỏng.

@@ -20,5 +20,9 @@ services:
         value: "1"
       - key: TRUST_PROXY
         value: "1"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-5.4-mini
       - key: ANTHROPIC_API_KEY
         sync: false
