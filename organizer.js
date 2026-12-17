@@ -312,8 +312,10 @@ If evidence is missing, ambiguous or contradictory, set found=false and all stri
     const supported = source_field === 'rules'
       ? quoted(rules, quote)
       : Object.hasOwn(listing, source_field) &&
-        JSON.stringify(listing[source_field], (_, v) => typeof v === 'string' ? spaces(v) : v)
-          .includes(JSON.stringify(spaces(quote)).slice(1, -1))
+        ((field) => field.includes(JSON.stringify(spaces(quote)).slice(1, -1)) || field.includes(spaces(quote)))(
+          // The model sees the listing as JSON, so a quote may include the key, e.g. "max":3.
+          JSON.stringify({ [source_field]: listing[source_field] }, (_, v) => typeof v === 'string' ? spaces(v) : v),
+        )
     if (supported) return { answer, found: true, source_field, quote: quote.trim() }
   }
   return { answer: '', found: false, source_field: null, quote: null }
