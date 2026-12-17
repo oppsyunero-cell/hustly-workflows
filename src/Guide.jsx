@@ -1,5 +1,13 @@
 import { nextSteps } from '../guide-steps.js'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { TeamConversation } from './Teaming.jsx'
+import { advancePairing, startPairing } from '../teaming.js'
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   ArrowUp,
   ArrowUpRight,
@@ -37,6 +45,7 @@ function Cursor() {
 
 const solo = [CircleUserRound, 'Which events can I enter solo?']
 const join = [UsersRound, 'How do I join a team?']
+const findTeam = [UsersRound, 'Find new teammates']
 const host = [ClipboardList, 'How do I host a competition?']
 const submit = [Send, 'How do I submit a project?']
 const deadline = [CalendarDays, 'When does registration close?']
@@ -45,7 +54,11 @@ const register = [ClipboardList, 'How do I register?']
 function suggestions(page, panel, event, listingStatus) {
   if (event?.external) return [register, deadline]
   if (panel === 'details')
-    return [register, deadline, [UsersRound, 'How many people can enter?']]
+    return [
+      register,
+      deadline,
+      event?.max > 1 ? findTeam : [UsersRound, 'How many people can enter?'],
+    ]
   if (panel === 'filters')
     return [solo, [MapPin, 'How do I filter by location?']]
   if (panel === 'brief')
@@ -56,6 +69,7 @@ function suggestions(page, panel, event, listingStatus) {
     return [submit, [CalendarDays, 'Where are my receipts?']]
   if (panel === 'join' || panel === 'create' || page === 'My teams')
     return [
+      findTeam,
       [UsersRound, 'Where is the invite code?'],
       [ClipboardList, 'How do I register a team?'],
     ]
@@ -253,6 +267,10 @@ export function Guide({
   openPick,
   showPicks,
   guidePoint,
+  teamGuide,
+  chosen,
+  chooseTeam,
+  data,
   shortlist,
   api,
   chat,
@@ -276,6 +294,28 @@ export function Guide({
   const request = useRef(null)
   const view = [page, panel, event?.id, lid].join('/')
   const latest = chat.at(-1)
+  const pairing = latest?.view === view ? latest.pairing : null
+  function start(mode, tid, selected = event) {
+    request.current?.abort()
+    request.current = null
+    setPending('')
+    setPoint(null)
+    setError('')
+    setChat([
+      ...chat,
+      {
+        question:
+          mode === 'list'
+            ? 'List my team for join requests'
+            : 'Find new teammates',
+        ...startPairing(selected, mode, tid),
+        view,
+        privateTurn: true,
+      },
+    ])
+    setOpen(true)
+  }
+  useImperativeHandle(teamGuide, () => ({ start }))
   const [step, setStep] = useState(null)
   const search = chat.findLast((turn) => turn.search)?.search
   const browsing = !panel || panel === 'filters' || panel === 'details'
@@ -322,7 +362,12 @@ export function Guide({
   }, [view, shortlist])
   useEffect(() => {
     const intent = guidePoint.current
-    if (panel !== 'details' || !intent || intent.id !== event?.id) return
+    if (
+      !intent ||
+      panel !== (intent.panel || 'details') ||
+      intent.id !== event?.id
+    )
+      return
     guidePoint.current = null
     const action = nextStep(root.current)
     if (action)
@@ -330,7 +375,7 @@ export function Guide({
         node: action.node,
         from: intent.from || launcher.current.getBoundingClientRect(),
       })
-  }, [view, shortlist])
+  }, [view, shortlist, chosen])
   useEffect(() => {
     if (!open) return
     setStep(event && nextStep(root.current))
@@ -377,6 +422,12 @@ export function Guide({
     setDraft('')
     input.current.focus()
     const { available, disabled } = targets(root.current)
+    if (pairing && pairing.stage !== 'ready') {
+      const selected = events.find((item) => item.id === pairing.eid)
+      const reply = advancePairing(pairing, message, selected, available)
+      setChat([...chat, { question: message, ...reply, view, privateTurn: true }])
+      return
+    }
     const reason = disabledReason(disabled, message)
     if (reason) {
       setChat([...chat, { question: message, answer: reason, view }])
@@ -396,6 +447,7 @@ export function Guide({
           search,
           controls: [...available.keys()].slice(0, 60),
           history: chat
+            .filter((turn) => !turn.pairing && !turn.privateTurn)
             .slice(-4)
             .map(({ question, answer }) => ({ question, answer })),
         },
@@ -403,7 +455,14 @@ export function Guide({
       )
       if (request.current !== controller) return
       const blocked = targets(root.current).disabled.get(result.target)
-      setChat([...chat, { question: message, view, ...(blocked ? { answer: blocked } : result) }])
+      setChat([
+        ...chat,
+        {
+          question: message, view,
+          ...(blocked ? { answer: blocked } : result),
+          privateTurn: result.privateTurn || /\b[a-f0-9]{12}\b/i.test(message),
+        },
+      ])
     } catch (e) {
       if (request.current !== controller) return
       setError(
@@ -537,7 +596,30 @@ export function Guide({
                       }
                     />
                   )}
-                  {target &&
+                  {pairing && i === chat.length - 1 && !pending && (
+                    <TeamConversation
+                      state={pairing}
+                      data={data}
+                      ask={ask}
+                      restart={() =>
+                        start(
+                          pairing.mode,
+                          pairing.tid,
+                          events.find((e) => e.id === pairing.eid),
+                        )
+                      }
+                      choose={(team, prefs, e) => {
+                        setOpen(false)
+                        chooseTeam(
+                          team,
+                          prefs,
+                          e.currentTarget.getBoundingClientRect(),
+                        )
+                      }}
+                    />
+                  )}
+                  {!pairing &&
+                    target &&
                     i === chat.length - 1 &&
                     !pending &&
                     context === view && (

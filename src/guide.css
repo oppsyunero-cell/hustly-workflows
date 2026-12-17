@@ -114,7 +114,7 @@
     padding: 22px 18px 18px;
     overflow-wrap: anywhere;
   }
-  .guide-log:has(.guide-choices) {
+  .guide-log:has(.guide-choices, .team-options) {
     max-height: min(558px, 100dvh - 2 * var(--edge) - 152px);
     padding: 16px;
   }
@@ -178,7 +178,7 @@
     padding: 0 7px;
   }
   @media (max-width: 360px) {
-    .guide-log:has(.guide-choices) {
+    .guide-log:has(.guide-choices, .team-options) {
       padding: 12px;
     }
     .guide-choice {
@@ -192,14 +192,14 @@
     }
   }
   @media (max-height: 730px) {
-    .guide-chat:has(.guide-choices) .guide-head {
+    .guide-chat:has(.guide-choices, .team-options) .guide-head {
       padding-block: 10px;
     }
-    .guide-log:has(.guide-choices) {
+    .guide-log:has(.guide-choices, .team-options) {
       max-height: calc(100dvh - 2 * var(--edge) - 136px);
       padding-block: 10px;
     }
-    .guide-log:has(.guide-choices) .guide-turn {
+    .guide-log:has(.guide-choices, .team-options) .guide-turn {
       gap: 9px;
     }
     .guide-choice {
@@ -405,6 +405,143 @@
     }
     main:has(.editor-actions) + .guide .guide-launch {
       bottom: 152px;
+    }
+  }
+}
+
+@layer components {
+  .team-options {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .team-options button {
+    border: 1px solid #c7ded3;
+    padding: 9px 13px;
+    border-radius: 20px;
+    background: #f6fcf8;
+    color: #07543b;
+    font-weight: 550;
+    font-size: 13px;
+  }
+  .team-options button:hover {
+    background: #def7e9;
+    border-color: #008559;
+  }
+  .team-options .team-skip {
+    border: none;
+    color: #456258;
+    background: transparent;
+    padding-left: 0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .team-options .team-skip:hover {
+    background: transparent;
+    color: #007950;
+  }
+  .team-pending button.link {
+    display: flex;
+    min-height: 36px;
+    margin-top: 3px;
+  }
+  .team-pending .team-prefs {
+    margin-top: 8px;
+  }
+  .team-pending button.link + button.link {
+    color: #52635c;
+  }
+  .team-prefs {
+    font-size: 13px;
+    display: grid;
+    gap: 4px;
+    padding: 12px 14px;
+    width: 100%;
+    background: #eff8f3;
+    color: #255d46;
+    border-radius: 12px;
+  }
+  .team-prefs span {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .team-prefs b {
+    font-weight: 600;
+  }
+  .team-list {
+    margin-top: 15px;
+    display: grid;
+    gap: 18px;
+  }
+  .team-item {
+    border-top: 1px solid #e0e7e3;
+    padding-top: 16px;
+    font-size: 14px;
+    display: grid;
+    gap: 7px;
+  }
+  .team-item > .link,
+  .team-choices > .link {
+    min-height: 36px;
+    justify-self: start;
+  }
+  .team-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+  }
+  .team-heading small {
+    margin-left: auto;
+    flex-shrink: 0;
+    color: #536a5f;
+    font-weight: 550;
+    font-size: 12px;
+  }
+  .team-faces {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+  }
+  .team-faces > span {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    border: 2px solid white;
+    place-items: center;
+    background: #cff5dc;
+    border-radius: 50%;
+    color: #074735;
+    font-weight: 650;
+    font-size: 13px;
+  }
+  .team-faces > span:nth-child(2) {
+    margin-left: -8px;
+    background: #ffe6bd;
+    color: #804412;
+  }
+  .guide-choice .team-faces > span {
+    display: grid;
+    margin-block: 0;
+  }
+  .guide-choice .team-faces > span:nth-child(2) {
+    margin-left: -8px;
+  }
+  .guide-choice .team-faces {
+    align-self: start;
+  }
+  .team-choices > .link {
+    font-size: 13px;
+  }
+  @media (max-width: 360px) {
+    .guide-choice .team-faces {
+      display: none;
+    }
+    .team-heading {
+      gap: 6px;
+      font-size: 14px;
     }
   }
 }

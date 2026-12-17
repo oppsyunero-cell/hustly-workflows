@@ -12,6 +12,9 @@ import { resolve, extname } from 'node:path'
 
 import { catalog } from './events.js'
 import { chat } from './guide.js'
+import { demoTeams, demoByKey } from './demo-teams.js'
+import { roles, schedules, expectations } from './teaming.js'
+import { z } from 'zod'
 import * as ai from './organizer.js'
 const env = process.env,
   port = Number(env.PORT || 4173)
@@ -81,6 +84,24 @@ if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='pitch'"))
   )
 if (!get("SELECT name FROM pragma_table_info('questions') WHERE name='source_field'"))
   db.exec('ALTER TABLE questions ADD COLUMN source_field TEXT; ALTER TABLE questions ADD COLUMN quote TEXT')
+if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='fixture'")) {
+  db.exec('ALTER TABLE teams ADD COLUMN fixture TEXT; CREATE UNIQUE INDEX team_fixture ON teams(fixture)')
+}
+for (const table of ['teams', 'requests']) {
+  if (!get(`SELECT name FROM pragma_table_info('${table}') WHERE name='preferences'`))
+    db.exec(`ALTER TABLE ${table} ADD COLUMN preferences TEXT`)
+}
+const simulateTeams = demo && env.SEED_DEMO === '1'
+const preferences = z.object({
+  role: z.enum(roles),
+  time: z.enum(schedules),
+  want: z.enum(expectations),
+}).strict()
+function checkedPreferences(value) {
+  const result = preferences.safeParse(value)
+  check(result.success, 'Choose your team preferences with the guide first.')
+  return JSON.stringify(result.data)
+}
 const fixed = catalog(get('SELECT * FROM config').epoch)
 const kinds = [...new Set(fixed.map((e) => e.type))]
 // Organizer listings become events once published. Their ids start with L.
@@ -249,6 +270,18 @@ function listing(l) {
     ).map((q) => ({ ...q, escalated: !!q.escalated })),
   }
 }
+function listedTeam({fixture, preferences, ...team}) {
+  const sample = simulateTeams && demoByKey.get(fixture)
+  if (sample) {
+    const {time, need, style, people} = sample
+    return {...team, simulated: true, info: {time, need, style, people}}
+  }
+  if (!preferences) return team
+  const {role, time, want} = JSON.parse(preferences)
+  const skill = roles.includes(want)
+  return {...team, info: { time, need: skill ? want : null, style: skill ? null : want,
+    people: [{ name: 'Captain', role }] }}
+}
 function snapshot(u) {
   const uid = u?.id || 0
   const teams = all(
@@ -261,18 +294,19 @@ function snapshot(u) {
     requests:
       t.owner === uid
         ? all(
-            'SELECT u.name,u.id FROM requests r JOIN users u ON r.uid=u.id WHERE r.tid=?',
+            'SELECT u.name,u.id,r.preferences FROM requests r JOIN users u ON r.uid=u.id WHERE r.tid=?',
             t.id,
-          )
+          ).map(r => ({...r, preferences: JSON.parse(r.preferences)}))
         : [],
   }))
   const pool = all(
-    'SELECT t.id,t.name,t.eid,count(*) as size FROM teams t JOIN roster r ON t.id=r.tid WHERE t.public=1 AND t.registered IS NULL GROUP BY t.id',
-  )
+    'SELECT t.id,t.name,t.eid,t.fixture,t.preferences,count(*) as size FROM teams t JOIN roster r ON t.id=r.tid WHERE t.public=1 AND t.registered IS NULL AND (t.fixture IS NULL OR ?) GROUP BY t.id',
+    +simulateTeams,
+  ).map(listedTeam)
   const pending = all(
-    'SELECT t.id,t.eid,t.name FROM requests r JOIN teams t ON r.tid=t.id WHERE r.uid=?',
+    'SELECT t.id,t.eid,t.name,t.fixture FROM requests r JOIN teams t ON r.tid=t.id WHERE r.uid=?',
     uid,
-  )
+  ).map(({fixture,...r}) => ({...r, simulated: simulateTeams && demoByKey.has(fixture)}))
   return {
     events: allEvents(),
     ai: ai.live ? 'live' : 'simulated',
@@ -397,12 +431,13 @@ function mutate(u, b) {
     check(solo ? e.min === 1 : e.max > 1, 'This entry type is unavailable.')
     check(name && name.length <= 48, 'Enter a team name.')
     const id = run(
-      'INSERT INTO teams(eid,name,owner,code,public) VALUES(?,?,?,?,?)',
+      'INSERT INTO teams(eid,name,owner,code,public,preferences) VALUES(?,?,?,?,?,?)',
       eid,
       name,
       uid,
       randomBytes(6).toString('hex').toUpperCase(),
       +(!solo && !!b.public),
+      !solo && b.public ? checkedPreferences(b.preferences) : null,
     ).lastInsertRowid
     add(uid, { id, eid })
     if (solo) run('UPDATE teams SET solo=1,registered=? WHERE id=?', now, id)
@@ -418,6 +453,18 @@ function mutate(u, b) {
     )
     return
   }
+  if (b.op === 'simulateApproval') {
+    const team = get(
+      'SELECT t.* FROM requests r JOIN teams t ON t.id=r.tid WHERE r.uid=? AND r.tid=? AND t.eid=? AND t.public=1',
+      uid, b.tid, eid,
+    )
+    check(simulateTeams && team && demoByKey.has(team.fixture), 'Only a pending demo request can be simulated.', 403)
+    // Give each tester a private copy so strangers never share a simulated roster.
+    const fixture = demoByKey.get(team.fixture)
+    const id = createDemoTeam(fixture, false)
+    add(uid, { id, eid: fixture.eid })
+    return
+  }
   if (b.op === 'request') {
     const team = get(
       'SELECT * FROM teams WHERE id=? AND eid=? AND public=1 AND registered IS NULL',
@@ -425,14 +472,21 @@ function mutate(u, b) {
       eid,
     )
     check(
-      !t && team && roster(team.id).length < e.max,
+      !t && team && (!team.fixture || simulateTeams) && roster(team.id).length < e.max,
       'This team is no longer available.',
     )
-    run('INSERT OR IGNORE INTO requests VALUES(?,?)', uid, team.id)
+    run('INSERT OR IGNORE INTO requests(uid,tid,preferences) VALUES(?,?,?)', uid, team.id, checkedPreferences(b.preferences))
     return
   }
   check(t && !t.registered, 'No editable team for this event.')
   if (b.op === 'leave') {
+    if (t.sample && !t.public) {
+      const members = roster(t.id)
+      run('DELETE FROM teams WHERE id=?', t.id)
+      for (const member of members)
+        run('DELETE FROM users WHERE id=? AND email IS NULL AND phone IS NULL', member.id)
+      return
+    }
     if (t.owner === uid) {
       check(
         roster(t.id).length === 1,
@@ -900,6 +954,21 @@ if (env.SEED_DEMO === '1' && !get('SELECT 1 FROM listings')) {
   ).lastInsertRowid
   organize(org, { op: 'samples', lid })
 }
+// Fictional captains have no phone or email and cannot sign in. Seeding is idempotent.
+function createDemoTeam(team, listed) {
+  const ids = team.people.map(p => run('INSERT INTO users(name) VALUES(?)', p.name).lastInsertRowid)
+  const tid = run(
+    'INSERT INTO teams(eid,name,owner,code,public,fixture,sample) VALUES(?,?,?,?,?,?,1)',
+    team.eid, team.name, ids[0], randomBytes(6).toString('hex').toUpperCase(),
+    +listed, listed ? team.key : null,
+  ).lastInsertRowid
+  for (const id of ids) run('INSERT INTO roster VALUES(?,?,?)', id, team.eid, tid)
+  return tid
+}
+if (simulateTeams) transaction(() => {
+  for (const team of demoTeams)
+    if (!get('SELECT 1 FROM teams WHERE fixture=?', team.key)) createDemoTeam(team, true)
+})
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
