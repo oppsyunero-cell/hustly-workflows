@@ -37,6 +37,13 @@ Dùng Node.js 24.10 trở lên. Bản này đã được kiểm tra trên Window
 - Quay lại My teams ở cửa sổ đầu, chọn Refresh rồi mở đội. Nếu có yêu cầu thì Accept. Kiểm tra danh sách, chọn Register team và xác nhận. Nếu đang mở chi tiết từ trước, đóng và làm mới danh sách.
 - Cả hai cửa sổ đều thấy biên nhận trong My events. Trưởng đội có thể nộp URL dự án. Thành viên chỉ xem. Dùng Future Forms để thử đăng ký cá nhân. Saved chỉ là dấu trang.
 
+### Thử ghép đội với trợ lý
+
+- Chạy với `SEED_DEMO=1` ở chế độ mã thử để tạo 19 đội và 38 thành viên giả lập. Hỏi **Ask Hustly** “I need teammates for GreenTech Hackathon”. Nếu chưa rõ người dùng đang tìm đồng đội mới hay đã có bạn cùng thi, trợ lý hỏi lại trước.
+- Chọn **Design**, **Weekends**, **Beginner-friendly**. Mở **Canopy Lab**, xem lại thông tin, chọn **Request to join**, sau đó **Simulate approval** để thử tham gia. Mỗi người có bản sao đội mẫu riêng. Chọn **Leave team** để thử lại.
+- Khi đăng đội công khai, trưởng đội chọn vai trò, lịch và tiêu chí mong muốn để hiển thị cùng đội. Khi xin vào đội, chỉ trưởng đội nhận tên hiển thị và ba lựa chọn. Phần trả lời về sở thích được xử lý trong trình duyệt, không gửi cho dịch vụ AI.
+- Nếu đã có nhóm bạn, để trống ô **List this team for join requests** và chia sẻ mã riêng. **Join with code** bỏ qua bước ghép đội. Chỉ trưởng đội thật mới có thể duyệt đơn vào đội của họ.
+
 ### Gửi mã qua SMTP
 
 Chạy `npm ci`, sao chép .env.example thành .env và cấu hình SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS và MAIL_FROM do nhà cung cấp email cấp. Khởi động lại máy chủ. Không gửi thông tin bí mật qua chat hoặc Git. Cổng 465 dùng TLS trực tiếp, cổng 587 yêu cầu STARTTLS. Thư chỉ gửi khi yêu cầu mã. Khi có SMTP, phản hồi API không kèm mã và tài khoản lưu riêng trong data/members.sqlite.

@@ -150,8 +150,10 @@ test('Roster invariants, isolation, invitation, approval, submission and event o
   await call(a, 'save', { on: true })
   assert.deepEqual((await api(null, c.cookie)).saved, [])
   await call(a, 'profile', { name: 'Demo', tags: ['Design'] })
-  const draft = (await call(a, 'create', { name: 'North', public: true }))
-    .teams[0]
+  const preferences = { role: 'Coding', time: 'Weekends', want: 'Design' }
+  const draft = (
+    await call(a, 'create', { name: 'North', public: true, preferences })
+  ).teams[0]
   assert.equal(draft.registered, null)
   assert.ok(!JSON.stringify(await api(null, c.cookie)).includes(draft.code))
   await call(a, 'register', { roster: [a.user.id] }, 400)
@@ -160,7 +162,9 @@ test('Roster invariants, isolation, invitation, approval, submission and event o
   await call(b, 'join', { code: draft.code }, 400)
   await call(b, 'register', {}, 403)
   await call(b, 'leave')
-  await call(b, 'request', { tid: draft.id })
+  await call(b, 'request', { tid: draft.id }, 400)
+  await call(b, 'request', { tid: draft.id, preferences })
+  await call(b, 'simulateApproval', { tid: draft.id }, 403)
   assert.equal((await api(null, a.cookie)).teams[0].requests[0].id, b.user.id)
   await call(a, 'accept', { uid: b.user.id })
   await call(a, 'register', { roster: [a.user.id] }, 400)
@@ -239,4 +243,75 @@ test('SMTP STARTTLS to a local inbox, verify delivered code with no preview', as
   assert.equal(recipient, email)
   const code = message.match(/Enter (\d{6})/)[1]
   assert.equal((await api({ op: 'verify', email, id, code })).user.email, email)
+})
+
+test('Public matches share only selected preferences and simulated approvals stay isolated', async (t) => {
+  const api = await boot(t, 4396, { SEED_DEMO: '1', AI_MODE: 'simulated' })
+  async function account(email) {
+    const { id, preview } = await api({ op: 'otp', email })
+    return api({ op: 'verify', email, id, code: preview })
+  }
+  const a = await account('seeker@example.test')
+  const b = await account('peer@example.test')
+  const sample = a.pool.find((t) => t.name === 'Canopy Lab')
+  assert.equal(sample.info.people[0].name, 'Mai Tran')
+  assert.equal(sample.size, 2)
+  assert.equal(a.pool.filter((t) => t.simulated).length, 19)
+  assert.equal(
+    a.pool.reduce((sum, t) => sum + t.size, 0),
+    38,
+  )
+  const preferences = {
+    role: 'Design',
+    time: 'Weekends',
+    want: 'Beginner-friendly',
+  }
+  const request = { op: 'request', tid: sample.id, eid: 'green', preferences }
+  const approve = { op: 'simulateApproval', tid: sample.id, eid: 'green' }
+  await api(approve, a.cookie, 403)
+  await api(
+    {
+      ...request,
+      preferences: { ...preferences, privateText: 'do not share' },
+    },
+    a.cookie,
+    400,
+  )
+  const pending = await api(request, a.cookie)
+  assert.equal(pending.pending[0].simulated, true)
+  assert.equal(pending.teams.length, 0)
+  await api(approve, b.cookie, 403)
+  await api({ ...approve, eid: 'capital' }, a.cookie, 403)
+  const joined = await api(approve, a.cookie)
+  assert.equal(joined.teams[0].members.length, 3)
+  assert.equal(joined.pending.length, 0)
+  assert.equal(joined.teams[0].code, undefined)
+  await api(approve, a.cookie, 403)
+  await api(request, b.cookie)
+  const second = await api(approve, b.cookie)
+  assert.notEqual(second.teams[0].id, joined.teams[0].id)
+  assert.ok(!second.teams[0].members.some((m) => m.id === a.user.id))
+  await api({ op: 'leave', eid: 'green' }, a.cookie)
+  await api({ op: 'leave', eid: 'green' }, b.cookie)
+  const created = await api(
+    {
+      op: 'create',
+      name: 'Real team',
+      public: true,
+      eid: 'green',
+      preferences,
+    },
+    a.cookie,
+  )
+  const tid = created.teams[0].id
+  await api({ ...request, tid }, b.cookie)
+  await api({ ...approve, tid }, b.cookie, 403)
+  const captain = await api(null, a.cookie)
+  assert.deepEqual(captain.teams[0].requests[0].preferences, preferences)
+  assert.ok(!JSON.stringify((await api(null)).pool).includes(b.user.name))
+  const accepted = await api(
+    { op: 'accept', eid: 'green', uid: b.user.id },
+    a.cookie,
+  )
+  assert.equal(accepted.teams[0].members.length, 2)
 })
