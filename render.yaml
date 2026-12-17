@@ -1,4 +1,5 @@
-# Render blueprint for the public hackathon demo (fictional data only).
+# Isolated, disposable hackathon sandbox. Never use this for verified accounts.
+# See README.md for production SMTP, HTTPS and persistent DB_PATH settings.
 services:
   - type: web
     name: hustly-organizer-ai
@@ -11,7 +12,7 @@ services:
       - key: NODE_VERSION
         value: 26.14.0
       - key: NODE_ENV
-        value: production
+        value: demo
       - key: HOST
         value: 0.0.0.0
       - key: PUBLIC_DEMO

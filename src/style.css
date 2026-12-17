@@ -615,6 +615,76 @@
   .organize {
     overflow-wrap: anywhere;
   }
+  .registration-totals {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    background: #356254;
+    color: white;
+    border-radius: 18px;
+    overflow: hidden;
+  }
+  .registration-totals > div {
+    padding: clamp(16px, 2vw, 26px);
+    background: #093e34;
+  }
+  .registration-totals dt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: #d6efe5;
+  }
+  .registration-totals svg {
+    color: #c8ef83;
+  }
+  .registration-totals dd {
+    font: 750 32px Manrope;
+    margin-top: 6px;
+  }
+  .roster-tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .roster-tools .search {
+    flex: 1 1 270px;
+    max-width: 100%;
+  }
+  .organize .roster-tools input,
+  .organize .roster-tools select {
+    margin: 0;
+    font-size: 14px;
+  }
+  .organize .roster-tools input {
+    border: 0;
+    padding: 0;
+  }
+  .organize .roster-tools select {
+    width: auto;
+    height: 42px;
+    padding: 0 12px;
+  }
+  .roster-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(175px, 0.65fr);
+    gap: 16px;
+    align-items: start;
+    padding: 20px 24px;
+    font-size: 14px;
+  }
+  .roster-row + .roster-row {
+    border-top: 1px solid #e6ece9;
+  }
+  .roster-head {
+    background: #f0f6f2;
+    padding-block: 13px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #42534d;
+  }
   .organize :disabled {
     cursor: not-allowed;
   }
@@ -850,6 +920,23 @@
     }
   }
   @media (max-width: 740px) {
+    .registration-totals {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .registration-totals dt {
+      font-size: 13px;
+      gap: 5px;
+    }
+    .roster-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 18px;
+    }
+    .roster-head {
+      display: none;
+    }
+    .organize .roster-tools select {
+      flex: 1 0 auto;
+    }
     .toolbar {
       align-items: stretch;
       flex-direction: column;
@@ -948,6 +1035,13 @@
     }
   }
   @media (max-width: 620px) {
+    .listing-sections {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .listing-sections button {
+      justify-content: center;
+    }
     nav:has(button:nth-child(5)) button {
       flex-direction: column;
       justify-content: center;

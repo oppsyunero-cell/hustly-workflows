@@ -1,4 +1,4 @@
-import { chromium } from 'playwright-core'
+import { launchBrowser } from './launchBrowser.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -16,11 +16,18 @@ const server = spawn(process.execPath, ['server.js'], {
   },
 })
 await once(server.stdout, 'data')
-const browser = await chromium.launch({ channel: 'chrome' })
+const browser = await launchBrowser().catch((err) => {
+  server.kill()
+  throw err
+})
 const errors = []
 const click = (p, name) => p.getByRole('button', { name, exact: true }).click()
-async function setup(width) {
+async function setup(width, { offlineStream = false } = {}) {
   const p = await browser.newPage({ viewport: { width, height: 850 } })
+  if (offlineStream)
+    await p.addInitScript(() => {
+      window.EventSource = undefined
+    })
   p.setDefaultTimeout(4500)
   p.on('pageerror', (e) => errors.push(e.message))
   await p.goto('http://127.0.0.1:4421')
@@ -42,11 +49,13 @@ async function auth(p, { email, phone }) {
   )[0]
   await p.getByPlaceholder('000000').fill(code)
   await click(p, 'Verify and continue')
+  await p.getByLabel('Display name').fill(phone ? 'Minh' : 'Mira')
+  await click(p, 'Continue')
   await p.locator('.account').waitFor()
 }
 try {
   const a = await setup(1360),
-    b = await setup(390)
+    b = await setup(390, { offlineStream: true })
   await click(a, 'Next featured competition')
   await click(a, 'Previous featured competition')
   await click(a, 'View competition')
@@ -68,20 +77,24 @@ try {
   await click(b, 'Join with code')
   await b.getByText('Your captain will register the team.').waitFor()
   await click(b, 'Close')
+  await click(b, 'My events')
+  await b.getByText('No registrations yet').waitFor()
   await click(a, 'My teams')
-  await click(a, 'Refresh')
   await a.getByText('2/5 joined').waitFor()
   await click(a, 'Example team')
   await click(a, 'Register team')
   await click(a.getByRole('alertdialog'), 'Register team')
   await a.getByText(/Registered · #/).waitFor()
+  // Receipts must also appear automatically without EventSource.
+  await b
+    .getByRole('button', { name: 'GreenTech Hackathon', exact: true })
+    .waitFor({ timeout: 8000 })
   await click(a, 'Submit project')
   await a.getByLabel('Project URL').fill('https://example.test/entry')
   await click(a, 'Submit project link')
   await a.getByText('Project submitted').waitFor()
-  await b.reload()
-  await click(b, 'My events')
   await click(b, 'GreenTech Hackathon')
+  await b.getByRole('link', { name: 'View project' }).waitFor({ timeout: 8000 })
   assert.equal(
     await b.getByRole('link', { name: 'View project' }).getAttribute('href'),
     'https://example.test/entry',

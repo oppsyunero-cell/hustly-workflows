@@ -1,11 +1,9 @@
+import { join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { writeFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
+import { inbox } from './inbox.js'
 import { once } from 'node:events'
-import { SMTPServer } from 'smtp-server'
 async function boot(t, port, overrides = {}) {
   const base = 'http://127.0.0.1:' + port
   const env = {
@@ -140,7 +138,9 @@ test('Roster invariants, isolation, invitation, approval, submission and event o
   const api = await boot(t, 4362)
   async function account(email) {
     const { id, preview } = await api({ op: 'otp', email })
-    return api({ op: 'verify', email, id, code: preview })
+    const a = await api({ op: 'verify', email, id, code: preview })
+    await api({ op: 'profile', name: email.split('@')[0], tags: [] }, a.cookie)
+    return a
   }
   const [a, b, c] = await Promise.all(
     ['captain', 'second', 'outsider'].map((n) => account(n + '@example.test')),
@@ -190,53 +190,149 @@ test('Roster invariants, isolation, invitation, approval, submission and event o
   )
 })
 test('SMTP STARTTLS to a local inbox, verify delivered code with no preview', async (t) => {
-  const { generate } = await import('selfsigned')
-  const temp = mkdtempSync(join(tmpdir(), 'hustly-mail-'))
-  const key = join(temp, 'key.pem'),
-    cert = join(temp, 'cert.pem')
-  t.after(() => rmSync(temp, { force: true, recursive: true }))
-  const pair = await generate([{ name: 'commonName', value: 'localhost' }], {
-    keySize: 2048,
-    extensions: [
-      { name: 'basicConstraints', cA: true },
-      {
-        name: 'subjectAltName',
-        altNames: [
-          { type: 2, value: 'localhost' },
-          { type: 7, ip: '127.0.0.1' },
-        ],
-      },
-    ],
-  })
-  writeFileSync(key, pair.private)
-  writeFileSync(cert, pair.cert)
-  let message = '',
-    recipient
-  const server = new SMTPServer({
-    key: readFileSync(key),
-    cert: readFileSync(cert),
-    disabledCommands: ['AUTH'],
-    hideSTARTTLS: false,
-    disableReverseLookup: true,
-    onData(stream, session, cb) {
-      assert.ok(session.secure)
-      recipient = session.envelope.rcptTo[0].address
-      stream.on('data', (chunk) => (message += chunk))
-      stream.on('end', cb)
-    },
-  })
-  await new Promise((ok) => server.listen(4374, '127.0.0.1', ok))
-  t.after(() => server.close())
-  const api = await boot(t, 4363, {
-    SMTP_HOST: 'localhost',
-    SMTP_PORT: '4374',
-    MAIL_FROM: 'test@hustly.example',
-    NODE_EXTRA_CA_CERTS: cert,
-  })
+  const mail = await inbox(t)
+  const api = await boot(t, 4363, mail.env)
   const email = 'reader@example.test'
   const { preview, id } = await api({ op: 'otp', email })
   assert.equal(preview, undefined)
-  assert.equal(recipient, email)
+  const message = mail.messages.get(email)
+  assert.ok(message)
   const code = message.match(/Enter (\d{6})/)[1]
   assert.equal((await api({ op: 'verify', email, id, code })).user.email, email)
+})
+
+test('Verified accounts finish setup once and keep identity, profile and entries on return', async (t) => {
+  const api = await boot(t, 4367)
+  const login = async (email) => {
+    const otp = await api({ op: 'otp', email })
+    return api({ op: 'verify', email, id: otp.id, code: otp.preview })
+  }
+  const first = await login('Ada@Example.test')
+  assert.equal(first.user.needsName, true)
+  await api({ op: 'solo', eid: 'shape' }, first.cookie, 403)
+  await api({ op: 'profile', name: '  ', tags: [] }, first.cookie, 400)
+  const named = await api(
+    { op: 'profile', name: '  Ada Tran ', tags: ['Design'] },
+    first.cookie,
+  )
+  assert.equal(named.user.needsName, false)
+  assert.equal(named.user.name, 'Ada Tran')
+  const solo = await api({ op: 'solo', eid: 'shape' }, first.cookie)
+  await api({ op: 'logout' }, first.cookie)
+  const again = await login('ada@example.test')
+  assert.deepEqual(again.user, named.user)
+  assert.equal(again.teams[0].id, solo.teams[0].id)
+})
+
+test('Production fails closed on demo authentication, sample seeding or volatile storage', () => {
+  const env = {
+    ...process.env,
+    NODE_ENV: 'production',
+    APP_ORIGIN: 'https://test.example',
+    PORT: '4389',
+    SMTP_HOST: '127.0.0.1',
+    MAIL_FROM: 'host@example.test',
+    DB_PATH: ':memory:',
+    SEED_DEMO: '',
+    PUBLIC_DEMO: '',
+  }
+  for (const [overrides, message] of [
+    [{ SMTP_HOST: '', PUBLIC_DEMO: '1' }, /SMTP|demo/i],
+    [{ SEED_DEMO: '1' }, /seed|sample|demo/i],
+    [{ DB_PATH: '' }, /DB_PATH/],
+    [{ DB_PATH: ':memory:' }, /DB_PATH/],
+  ]) {
+    const child = spawnSync(process.execPath, ['server.js'], {
+      env: { ...env, ...overrides },
+      timeout: 1800,
+      encoding: 'utf8',
+    })
+    assert.equal(
+      child.status,
+      1,
+      'Unsafe production settings must prevent startup',
+    )
+    assert.match(child.stderr, message)
+  }
+})
+
+test('Live updates notify members on commit without sending account or roster data', async (t) => {
+  const api = await boot(t, 4368)
+  const updates = 'http://127.0.0.1:4368/api/updates'
+  const watch = (cookie) =>
+    fetch(updates, { headers: { cookie }, signal: AbortSignal.timeout(5000) })
+  assert.equal((await watch('')).status, 401)
+  async function signup(name) {
+    const email = name + '@example.test'
+    const { id, preview } = await api({ op: 'otp', email })
+    const account = await api({ op: 'verify', email, id, code: preview })
+    await api({ op: 'profile', name, tags: [] }, account.cookie)
+    return account
+  }
+  const captain = await signup('lead')
+  const member = await signup('mate')
+  const secondTeam = await signup('second')
+  const eid = 'green'
+  await api({ op: 'create', eid, name: 'Another team' }, secondTeam.cookie)
+  const created = await api(
+    { op: 'create', eid, name: 'Studio' },
+    captain.cookie,
+  )
+  await api({ op: 'join', eid, code: created.teams[0].code }, member.cookie)
+  const live = await watch(member.cookie)
+  const unrelated = (await watch(secondTeam.cookie)).body
+    .pipeThrough(new TextDecoderStream())
+    .getReader()
+  t.after(() => unrelated.cancel())
+  assert.match(live.headers.get('content-type'), /text\/event-stream/)
+  const reader = live.body.pipeThrough(new TextDecoderStream()).getReader()
+  t.after(() => reader.cancel())
+  await api(
+    { op: 'register', eid, roster: [captain.user.id, member.user.id] },
+    captain.cookie,
+  )
+  let messages = ''
+  while (!messages.includes('data: ')) {
+    const next = await reader.read()
+    assert.equal(next.done, false)
+    messages += next.value
+  }
+  assert.equal(
+    messages.split('\n').find((s) => s.startsWith('data: ')),
+    'data: sync',
+  )
+  assert.ok((await api(null, member.cookie)).teams[0].registered)
+  // Logging out terminates the stream with one final sync. No other team's
+  // registration should have triggered a refresh for this session.
+  await api({ op: 'logout' }, secondTeam.cookie)
+  let data = ''
+  for (;;) {
+    const next = await unrelated.read()
+    if (next.done) break
+    data += next.value
+  }
+  assert.equal(data.split('data: sync').length - 1, 1)
+})
+
+test('A verified service will not open a sandbox as its account database', async (t) => {
+  const mail = await inbox(t)
+  const DB_PATH = join(mail.temp, 'sandbox.sqlite')
+  const demo = await boot(t, 4369, { DB_PATH })
+  assert.equal((await demo()).demo, true)
+  const attempt = spawnSync(process.execPath, ['server.js'], {
+    env: {
+      ...process.env,
+      ...mail.env,
+      NODE_ENV: 'production',
+      DB_PATH,
+      PORT: '4391',
+      APP_ORIGIN: 'https://example.test',
+      PUBLIC_DEMO: '',
+      SEED_DEMO: '',
+    },
+    timeout: 2500,
+    encoding: 'utf8',
+  })
+  assert.equal(attempt.status, 1)
+  assert.match(attempt.stderr, /separate DB_PATH/)
 })

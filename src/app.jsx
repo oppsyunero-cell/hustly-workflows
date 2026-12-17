@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useEffectEvent, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import * as D from '@radix-ui/react-dialog'
 import * as A from '@radix-ui/react-alert-dialog'
@@ -8,6 +8,7 @@ import {
   Compass,
   CalendarDays,
   UsersRound,
+  UserRound,
   Bookmark,
   ArrowRight,
   ArrowUpRight,
@@ -119,7 +120,7 @@ function Banner({ events, show }) {
   const [i, slide] = useState(0)
   const item = ['green', 'neural', 'horizon']
     .map((id) => events.find((e) => e.id === id))
-    .filter(open)
+    .filter((e) => e && open(e))
   if (!item.length) return null
   const e = item[i % item.length]
   return (
@@ -204,7 +205,11 @@ function Card({ ai, e, onSave, show, saved, t, pending, matched, teams }) {
                 !open(e) && !t && 'bg-slate-400',
               )}
             />
-            {pending && !t ? 'Request pending' : stage(e, t)}
+            {pending && !t
+              ? open(e)
+                ? 'Request pending'
+                : 'Request expired'
+              : stage(e, t)}
           </span>
           <span className="text-slate-300">·</span>
           <span className="text-slate-500">
@@ -238,7 +243,7 @@ function Card({ ai, e, onSave, show, saved, t, pending, matched, teams }) {
             Matches your interests
           </p>
         )}
-        {t?.requests.length > 0 && (
+        {open(e) && t?.requests.length > 0 && (
           <p className="mt-2 text-emerald-700">
             {t.requests.length} join request(s)
           </p>
@@ -263,13 +268,32 @@ function Card({ ai, e, onSave, show, saved, t, pending, matched, teams }) {
     </article>
   )
 }
-function Auth({ demo, done, back, heading }) {
-  const [method, setMethod] = useState('email'),
-    [value, change] = useState(''),
-    [otp, setOtp] = useState(null),
+// Keep only the short-lived challenge reference and navigation intent in this tab.
+// Never persist the code, session cookie or invite code in browser storage.
+const authKey = 'hustly-sign-in'
+function pendingSignIn() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(authKey))
+    if (saved?.expires > Date.now()) return saved
+    sessionStorage.removeItem(authKey)
+  } catch {
+    /* Storage may be disabled. Sign-in still works in memory. */
+  }
+  return null
+}
+
+function Auth({ demo, done, back, heading, challenge, remember }) {
+  const [method, setMethod] = useState(challenge?.method || 'email'),
+    [value, change] = useState(challenge?.value || ''),
+    [otp, setOtp] = useState(challenge?.id ? { id: challenge.id } : null),
     [busy, wait] = useState(false),
     [err, error] = useState(''),
-    [seconds, tick] = useState(0)
+    [seconds, tick] = useState(() =>
+      Math.max(
+        0,
+        Math.ceil(((challenge?.sent || 0) + 30000 - Date.now()) / 1000),
+      ),
+    )
   const byPhone = method === 'phone'
   const identifier = byPhone ? value.trim().replace(/^0/, '+84') : value
   useEffect(() => {
@@ -286,7 +310,9 @@ function Auth({ demo, done, back, heading }) {
       if (code)
         await done(await api({ op: 'verify', ...contact, id: otp.id, code }))
       else {
-        setOtp(await api({ op: 'otp', ...contact }))
+        const result = await api({ op: 'otp', ...contact })
+        setOtp(result)
+        remember({ id: result.id, method, value, sent: Date.now() })
         tick(30)
       }
     } catch (e) {
@@ -369,11 +395,15 @@ function Auth({ demo, done, back, heading }) {
           <div className="note" id="auth-note">
             {byPhone
               ? 'Demo: no SMS is sent, the code is shown on screen.'
-              : 'Local preview · No email is sent.'}
-            {otp ? (
+              : 'Demo only. No email is sent.'}
+            {otp?.preview ? (
               <b className="block mt-1 text-lg">Test code {otp.preview}</b>
+            ) : otp ? (
+              ' Use the code shown before reloading or request a new one.'
+            ) : byPhone ? (
+              ' Phone and email use separate demo accounts.'
             ) : (
-              !byPhone && ' Use a fictional address such as alex@example.com.'
+              ' Use a fictional address.'
             )}
           </div>
         )}
@@ -400,6 +430,7 @@ function Auth({ demo, done, back, heading }) {
               disabled={busy}
               onClick={() => {
                 setOtp(null)
+                remember(null)
                 error('')
               }}
             >
@@ -425,6 +456,44 @@ function Auth({ demo, done, back, heading }) {
     </>
   )
 }
+function Setup({ user, busy, finish, signOut }) {
+  return (
+    <>
+      <div className="symbol">
+        <UsersRound />
+      </div>
+      <D.Title>Finish your profile</D.Title>
+      <p>
+        Signed in as {user.email || user.phone}. Choose the name your teammates
+        and organizers will see.
+      </p>
+      <form onSubmit={form(({ name }) => finish(name))}>
+        <label>
+          Display name
+          <input
+            autoFocus
+            autoComplete="name"
+            name="name"
+            required
+            maxLength={42}
+          />
+        </label>
+        <button className="btn" disabled={!!busy}>
+          Continue <ArrowRight />
+        </button>
+        <button
+          type="button"
+          className="link"
+          disabled={!!busy}
+          onClick={signOut}
+        >
+          Sign out
+        </button>
+      </form>
+    </>
+  )
+}
+
 function Confirm({
   label,
   title,
@@ -620,7 +689,7 @@ function CompetitionDetails({ e, d, act, go, busy }) {
   )
 }
 
-function Entry({ e, t, d, go, act, err, busy, panel, save }) {
+function Entry({ e, t, d, go, act, busy, panel, save, viewEvents }) {
   const pending = d.pending.filter((r) => r.eid === e.id)
   const pool = d.pool.filter((v) => v.eid === e.id && v.size < e.max)
   const lead = t && t.owner === d.user.id
@@ -791,7 +860,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
       <D.Title>{e.title}</D.Title>
       <p>{e.host}</p>
       {t?.registered && (
-        <div className="note my-4">
+        <div className="note my-4" aria-live="polite">
           <b className="flex gap-2 items-center">
             <CheckCircle2 size={19} />
             Registered · #{t.id}
@@ -799,6 +868,11 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
           <div>
             {t.name} · {date(t.registered, true)}
           </div>
+          {viewEvents && (
+            <button className="link mt-2" onClick={viewEvents}>
+              View in My events <ArrowRight size={15} />
+            </button>
+          )}
           <hr className="my-3 border-emerald-800/15" />
           <b>
             {t.submitted
@@ -924,7 +998,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
                       e.title +
                       ' with ' +
                       t.members.map((m) => m.name).join(', ') +
-                      '? The roster will be locked in this demo.'
+                      '? This locks the roster and adds the event to My events for every member.'
                     }
                     act={Click('register', {
                       roster: t.members.map((m) => m.id),
@@ -944,6 +1018,16 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
             )}
           </>
         )}
+        {!t &&
+          !open(e) &&
+          pending.map((r) => (
+            <div key={r.id} className="note">
+              Request expired · {r.name}. Registration is closed.{' '}
+              <button className="link" onClick={Click('cancel', { tid: r.id })}>
+                Dismiss
+              </button>
+            </div>
+          ))}
         {e.external ? (
           <a
             href={e.external}
@@ -976,7 +1060,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
                     body={
                       'Register for ' +
                       e.title +
-                      ' as an individual? This locks your entry for this demo competition.'
+                      ' as an individual? This locks your entry and adds it to My events.'
                     }
                     act={Click('solo')}
                   />
@@ -1721,7 +1805,7 @@ function Submission({ entry, rank, act, lid }) {
   )
 }
 
-function Submissions({ listing, ai, act, busy }) {
+function Submissions({ listing, ai, act, busy, demo }) {
   const { id: lid, entries, screened } = listing
   const ranked = [...entries].sort(
     (a, b) => (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1),
@@ -1734,7 +1818,7 @@ function Submissions({ listing, ai, act, busy }) {
           <Simulated ai={ai} />
         </div>
         <div className="flex flex-wrap gap-3">
-          {!entries.some((x) => x.sample) && (
+          {demo && !entries.some((x) => x.sample) && (
             <button
               className="btn secondary"
               onClick={() => act({ op: 'samples', lid })}
@@ -1761,7 +1845,7 @@ function Submissions({ listing, ai, act, busy }) {
           <ClipboardList size={32} />
           <h3>No submissions yet</h3>
           <p className="text-sm text-slate-600">
-            Add sample submissions or wait for teams to submit before screening.
+            Projects will appear here when participants submit them.
           </p>
         </div>
       ) : (
@@ -1872,31 +1956,196 @@ function Question({ item, lid, ai, act }) {
   )
 }
 
-function Published({ listing, ai, act, busy, edits, edit, select }) {
-  const [tab, setTab] = useState('Submissions')
+function counts(rows) {
+  return {
+    teams: rows.filter((r) => !r.solo).length,
+    solo: rows.filter((r) => r.solo).length,
+    people: rows.reduce((n, r) => n + r.members.length, 0),
+    submitted: rows.filter((r) => r.submitted).length,
+  }
+}
+
+function RegistrationSummary({ rows }) {
+  const { people, submitted } = counts(rows)
+  return (
+    <span className="block text-sm text-emerald-800 mt-2">
+      {rows.length} {rows.length === 1 ? 'registration' : 'registrations'} ·{' '}
+      {people} {people === 1 ? 'participant' : 'participants'} · {submitted}{' '}
+      {submitted === 1 ? 'submission' : 'submissions'}
+    </span>
+  )
+}
+
+function Registrations({ listing }) {
+  const [query, setQuery] = useState('')
+  const [status, setStatus] = useState('all')
+  const rows = listing.registrations
+  const { teams, solo, people, submitted } = counts(rows)
+  const term = query.trim().toLowerCase()
+  const results = rows.filter(
+    (r) =>
+      (status === 'all' || !!r.submitted === (status === 'submitted')) &&
+      [r.team, '#' + r.tid, ...r.members.map((m) => m.name)].some((v) =>
+        v.toLowerCase().includes(term),
+      ),
+  )
+  const ended =
+    Date.parse(listing.draft.submission_deadline + 'T23:59:59.999+07:00') <=
+    Date.now()
+  return (
+    <section className="stack" aria-label="Registration roster">
+      <dl className="registration-totals" aria-live="polite">
+        {[
+          ['Teams', teams, UsersRound],
+          ['Solo entries', solo, UserRound],
+          ['Participants', people, ClipboardList],
+          ['Submissions', submitted, CheckCircle2],
+        ].map(([label, number, Icon]) => (
+          <div key={label}>
+            <dt>
+              <Icon size={16} />
+              {label}
+            </dt>
+            <dd>{number}</dd>
+          </div>
+        ))}
+      </dl>
+      {!rows.length ? (
+        <div className="empty card">
+          <UsersRound size={32} />
+          <h3>No registrations yet</h3>
+          <p className="text-sm text-slate-600">
+            Confirmed teams and solo participants will appear here, even before
+            they submit.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="roster-tools">
+            <div className="search">
+              <Search />
+              <input
+                type="search"
+                aria-label="Search registrations"
+                placeholder="Team, participant or receipt"
+                value={query}
+                onChange={pick(setQuery)}
+              />
+            </div>
+            <select
+              aria-label="Filter submissions"
+              value={status}
+              onChange={pick(setStatus)}
+            >
+              <option value="all">All registrations</option>
+              <option value="submitted">Submitted</option>
+              <option value="missing">No submission</option>
+            </select>
+          </div>
+          <div className="card">
+            <div className="roster-row roster-head" aria-hidden="true">
+              <span>Registration</span>
+              <span>Participants</span>
+              <span>Project</span>
+            </div>
+            {results.map((r) => (
+              <article key={r.tid} className="roster-row">
+                <div>
+                  <span className="text-xs font-semibold text-emerald-800">
+                    {r.solo ? 'Solo' : 'Team'} · #{r.tid}
+                  </span>
+                  <h3 className="text-base my-1">
+                    {r.solo ? r.members[0].name : r.team}
+                  </h3>
+                  <time className="text-xs text-slate-600">
+                    {date(r.registered, true)}
+                  </time>
+                </div>
+                <ul
+                  className={cn('grid gap-2', r.solo && 'max-[740px]:hidden')}
+                >
+                  {r.members.map((m, i) => (
+                    <li key={i} className="flex items-center flex-wrap gap-2">
+                      <span>{m.name}</span>
+                      {!r.solo && m.captain && (
+                        <span className="chip">Captain</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <div>
+                  <span
+                    className={cn(
+                      'chip',
+                      r.submitted
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : 'bg-amber-50 text-amber-900',
+                    )}
+                  >
+                    {r.submitted
+                      ? 'Submitted'
+                      : ended
+                        ? 'Deadline passed'
+                        : 'Awaiting submission'}
+                  </span>
+                  {!!r.submitted && (
+                    <time className="block text-xs text-slate-600 mt-2">
+                      {date(r.submitted, true)}
+                    </time>
+                  )}
+                </div>
+              </article>
+            ))}
+            {!results.length && (
+              <p role="status" className="p-6">
+                No matching registrations.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+      {listing.entries.some((x) => x.sample) && (
+        <p className="text-sm text-slate-600">
+          Totals exclude sample projects. Find them under Submissions.
+        </p>
+      )}
+    </section>
+  )
+}
+
+function Published({ listing, ai, act, busy, edits, edit, select, demo }) {
+  const [tab, setTab] = useState('Registrations')
   const priority = (x) => (x.a ? 2 : x.escalated ? 0 : 1)
   const questions = [...listing.questions].sort(
     (a, b) => priority(a) - priority(b),
   )
   return (
     <div className="stack">
-      <div className="cats mb-2" role="group" aria-label="Listing sections">
-        {['Submissions', 'Questions', 'Edit listing'].map((name) => (
-          <button
-            key={name}
-            aria-pressed={tab === name}
-            onClick={() => {
-              if (name !== tab && (!edits || select(listing.id))) setTab(name)
-            }}
-          >
-            {name}
-          </button>
-        ))}
+      <div
+        className="cats listing-sections mb-2 flex-wrap"
+        role="group"
+        aria-label="Listing sections"
+      >
+        {['Registrations', 'Submissions', 'Questions', 'Edit listing'].map(
+          (name) => (
+            <button
+              key={name}
+              aria-pressed={tab === name}
+              onClick={() => {
+                if (name !== tab && (!edits || select(listing.id))) setTab(name)
+              }}
+            >
+              {name}
+            </button>
+          ),
+        )}
       </div>
       {tab === 'Edit listing' ? (
         <DraftEditor {...{ listing, edits, edit, act, busy, ai }} />
+      ) : tab === 'Registrations' ? (
+        <Registrations listing={listing} />
       ) : tab === 'Submissions' ? (
-        <Submissions {...{ listing, ai, act, busy }} />
+        <Submissions {...{ listing, ai, act, busy, demo }} />
       ) : (
         <div className="stack max-w-3xl">
           {questions.map((item) => (
@@ -2015,16 +2264,20 @@ function Organize({
                   {x.draft.title || 'Untitled competition'}
                 </span>
                 <span className="block mt-1 text-sm text-slate-600">
-                  Updated {date(x.updated, true)} · {x.entries.length}{' '}
-                  {x.entries.length === 1 ? 'entry' : 'entries'}
+                  Updated {date(x.updated, true)}
                 </span>
+                {x.eid && <RegistrationSummary rows={x.registrations} />}
               </div>
               <ChevronRight />
             </button>
           ))}
         </section>
       ) : published ? (
-        <Published {...{ listing, ai, act, busy, edits, edit, select }} />
+        <Published
+          key={listing.id}
+          demo={d.demo}
+          {...{ listing, ai, act, busy, edits, edit, select }}
+        />
       ) : (
         <DraftEditor
           key={listing.id}
@@ -2042,13 +2295,14 @@ const initial = {
   status: 'Open only',
 }
 function App() {
+  const [challenge, setChallenge] = useState(pendingSignIn)
   const [d, update] = useState(null),
     [page, setPage] = useState('Explore'),
     [lid, setLid] = useState(null),
     [edits, edit] = useState(null),
-    [panel, modal] = useState(''),
-    [eid, event] = useState(''),
-    [after, resume] = useState(null)
+    [panel, modal] = useState(challenge?.id ? 'auth' : ''),
+    [eid, event] = useState(challenge?.eid || ''),
+    [after, resume] = useState(challenge?.after || null)
   const [err, error] = useState(''),
     [busy, wait] = useState(false),
     [query, search] = useState(''),
@@ -2057,22 +2311,56 @@ function App() {
     [filters, filter] = useState(initial)
   const input = useRef(null)
   const version = useRef(0)
+  const uid = d?.user?.id
+  function remember(value) {
+    const next = value && { ...value, eid, after, expires: Date.now() + 600000 }
+    setChallenge(next)
+    try {
+      if (next) sessionStorage.setItem(authKey, JSON.stringify(next))
+      else sessionStorage.removeItem(authKey)
+    } catch {
+      /* Continue in memory when storage is disabled. */
+    }
+  }
   async function refresh() {
     const request = ++version.current
     try {
       const r = await api()
-      if (request !== version.current) return
+      if (
+        request !== version.current ||
+        document.querySelector('[role=alertdialog]')
+      )
+        return
       update(r)
-      if (!r.user) {
+      if (d && uid !== r.user?.id) {
         setLid(null)
         edit(null)
         setPage('Explore')
-        if (panel === 'profile' || panel === 'submit') modal('')
+        modal('')
+        remember(null)
+        resume(null)
+      }
+      if (r.user?.needsName) modal('setup')
+      else if (r.user && (panel === 'auth' || panel === 'setup')) {
+        modal('')
+        remember(null)
       }
     } catch (e) {
-      error(e.message)
+      if (request === version.current) error(e.message)
     }
   }
+  // Keep the current roster visible during confirmation. The server rechecks
+  // the exact IDs transactionally if another member joins before the click.
+  const sync = useEffectEvent(() => {
+    if (
+      busy ||
+      ['auth', 'signup', 'setup'].includes(panel) ||
+      document.hidden ||
+      document.querySelector('[role=alertdialog]')
+    )
+      return
+    refresh()
+  })
   useEffect(() => {
     refresh()
     const key = (e) => {
@@ -2086,18 +2374,35 @@ function App() {
       }
     }
     window.addEventListener('keydown', key)
-    const sync = () => {
-      if (!document.hidden && !document.querySelector('[role=dialog]'))
-        refresh()
-    }
-    window.addEventListener('focus', sync)
-    const timer = setInterval(sync, 30000)
-    return () => {
-      window.removeEventListener('keydown', key)
-      window.removeEventListener('focus', sync)
-      clearInterval(timer)
-    }
+    return () => window.removeEventListener('keydown', key)
   }, [])
+  useEffect(() => {
+    if (uid) sync()
+  }, [uid, page, panel, lid])
+  useEffect(() => {
+    const stream =
+      uid && window.EventSource ? new EventSource('/api/updates') : null
+    const reload = () => sync()
+    if (stream) {
+      stream.onopen = reload
+      stream.onmessage = reload
+    }
+    window.addEventListener('focus', reload)
+    document.addEventListener('visibilitychange', reload)
+    const timer = setInterval(reload, 30000)
+    const fallback =
+      uid &&
+      setInterval(() => {
+        if (stream?.readyState !== 1) reload()
+      }, 3000)
+    return () => {
+      stream?.close()
+      window.removeEventListener('focus', reload)
+      document.removeEventListener('visibilitychange', reload)
+      clearInterval(timer)
+      clearInterval(fallback)
+    }
+  }, [uid])
   if (!d)
     return (
       <div className="p-10 text-center">
@@ -2126,6 +2431,7 @@ function App() {
   }
   function go(target, auth = false) {
     error('')
+    if (panel === 'auth' || panel === 'signup') remember(null)
     if (auth && !user) {
       resume({ target })
       modal('auth')
@@ -2159,6 +2465,7 @@ function App() {
     window.scrollTo(0, 0)
   }
   async function act(data, next = panel) {
+    version.current++
     wait(data.op)
     error('')
     try {
@@ -2167,6 +2474,8 @@ function App() {
       update(nextData)
       go(next)
       if (data.op === 'logout') {
+        remember(null)
+        resume(null)
         edit(null)
         setLid(null)
         setPage('Explore')
@@ -2192,13 +2501,20 @@ function App() {
     return act({ op: 'save', eid: x.id, on: !saved.includes(x.id) })
   }
   async function authenticated(value) {
+    version.current++
     update(value)
+    if (value.user.needsName) {
+      remember({ uid: value.user.id })
+      modal('setup')
+      return
+    }
+    remember(null)
     if (after?.save)
       await act({ op: 'save', on: true, eid: after.save }, after.target)
     else if (after?.page) navTo(after.page, true)
     else if (
       ['create', 'join'].includes(after?.target) &&
-      value.teams.some((t) => t.eid === eid)
+      (value.teams.some((t) => t.eid === eid) || !e || !open(e))
     )
       go('details')
     else go(after?.target || '')
@@ -2211,7 +2527,7 @@ function App() {
     .filter((x) => {
       const t = team(x)
       if (page === 'My events') return t?.registered
-      if (page === 'My teams') return (t && x.max > 1 && !t.solo) || request(x)
+      if (page === 'My teams') return (t && !t.solo) || request(x)
       if (page === 'Saved') return saved.includes(x.id)
       return (
         (cat === 'All' || cat === x.type) &&
@@ -2447,24 +2763,42 @@ function App() {
           </>
         )}
         <footer>
-          Hustly · Local prototype · Dates in ICT (UTC+7). Sample competitions
-          unless marked external.
+          Hustly · Dates in ICT (UTC+7).
+          {d.demo && ' Demo workspace. Use fictional accounts and data only.'}
         </footer>
       </main>
       <D.Root
         open={!!panel}
         onOpenChange={(v) => {
-          if (!v && !busy) go('')
+          if (!v && !busy && panel !== 'setup') go('')
         }}
       >
         <D.Portal>
           <D.Overlay className="shade" />
           <D.Content key={panel} aria-describedby={undefined} className="modal">
-            <D.Close aria-label="Close" className="close" disabled={!!busy}>
-              <X size={19} />
-            </D.Close>
+            {panel !== 'setup' && (
+              <D.Close aria-label="Close" className="close" disabled={!!busy}>
+                <X size={19} />
+              </D.Close>
+            )}
+            {panel === 'setup' && user && (
+              <Setup
+                user={user}
+                busy={busy}
+                signOut={() => act({ op: 'logout' }, '')}
+                finish={async (name) => {
+                  const next = await act(
+                    { op: 'profile', name, tags: user.tags },
+                    '',
+                  )
+                  if (next) await authenticated(next)
+                }}
+              />
+            )}
             {['auth', 'signup'].includes(panel) && (
               <Auth
+                challenge={challenge}
+                remember={remember}
                 done={authenticated}
                 back={after?.target ? () => go('details') : null}
                 demo={d.demo}
@@ -2485,7 +2819,10 @@ function App() {
                 e={e}
                 t={team(e)}
                 d={d}
-                {...{ go, act, err, busy, panel, save }}
+                viewEvents={
+                  page === 'My events' ? null : () => navTo('My events')
+                }
+                {...{ go, act, busy, panel, save }}
               />
             )}
             {panel === 'filters' && (

@@ -6,7 +6,7 @@
     "test": "node --test test/*.test.js",
     "build": "node build.js",
     "start": "node --env-file-if-exists=.env server.js",
-    "browser": "node test/browser.js"
+    "browser": "node test/browser.js && node --test test/registration.browser.js"
   },
   "keywords": [],
   "author": "",

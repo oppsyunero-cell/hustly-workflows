@@ -43,7 +43,10 @@ async function boot(t, port, overrides = {}) {
   }
   const account = async (email) => {
     const { id, preview } = await api({ op: 'otp', email })
-    return api({ op: 'verify', email, id, code: preview })
+    const result = await api({ op: 'verify', email, id, code: preview })
+    if (result.user.needsName)
+      await api({ op: 'profile', name: email.split('@')[0], tags: [] }, result.cookie)
+    return result
   }
   return { api, account }
 }
@@ -395,4 +398,60 @@ test('OTP rate limiting uses the address appended by the trusted proxy', async (
   for (let i = 1; i <= 40; i++) await otp(i, '198.51.100.1', 200)
   await otp(41, '198.51.100.1', 429)
   await otp(42, '198.51.100.2', 200)
+})
+
+test('Owners see confirmed rosters before submissions, including solo, without disclosing private data', async (t) => {
+  const { api, account } = await boot(t, 4386)
+  const [host, captain, mate, solo, stranger] = await Promise.all(
+    ['Host', 'Mira', 'Minh', 'An', 'Noah'].map((n) => account(n + '@example.test')),
+  )
+  const { id: lid, draft } = (await api({ op: 'draft', brief }, host.cookie)).listings[0]
+  Object.assign(draft, { host: 'Club', min: 1 })
+  await api({ op: 'listing', lid, draft }, host.cookie)
+  const { eid } = (await api({ op: 'publish', lid }, host.cookie)).listings[0]
+  const listing = async () => (await api(null, host.cookie)).listings[0]
+  const team = (await api({ op: 'create', eid, name: 'Studio' }, captain.cookie)).teams[0]
+  await api({ op: 'join', eid, code: team.code }, mate.cookie)
+  assert.deepEqual((await listing()).registrations, [])
+  const roster = [captain.user.id, mate.user.id]
+  const receipt = (await api({ op: 'register', eid, roster }, captain.cookie)).teams[0]
+  const confirmed = await listing()
+  assert.deepEqual(confirmed.entries, [])
+  assert.deepEqual(confirmed.registrations, [{
+    tid: team.id, team: 'Studio', solo: false, registered: receipt.registered, submitted: null,
+    members: [{ name: 'Mira', captain: true }, { name: 'Minh', captain: false }],
+  }])
+  for (const user of [captain, mate, stranger, { cookie: '' }]) {
+    assert.deepEqual((await api(null, user.cookie)).listings, [])
+  }
+  await api({ op: 'solo', eid }, solo.cookie)
+  await api({ op: 'submit', eid, link: 'https://example.test/one', pitch: 'Our first working example for review.' }, captain.cookie)
+  const current = await listing()
+  assert.equal(current.registrations.length, 2)
+  assert.equal(current.registrations.find((r) => r.solo).members[0].name, 'An')
+  assert.ok(current.registrations.find((r) => r.tid === team.id).submitted)
+  assert.equal(current.entries.length, 1)
+  await api({ op: 'samples', lid }, host.cookie)
+  assert.equal((await listing()).registrations.length, 2, 'Sample entries must not inflate counts')
+})
+
+test('Published size edits cannot strand drafts or invalidate locked rosters', async (t) => {
+  const { api, account } = await boot(t, 4387)
+  const host = await account('host@example.test')
+  const captain = await account('lead@example.test')
+  const mate = await account('mate@example.test')
+  const { id: lid, draft } = (await api({ op: 'draft', brief }, host.cookie)).listings[0]
+  draft.host = 'Club'
+  const edit = (changes, status = 200) =>
+    api({ op: 'listing', lid, draft: { ...draft, ...changes } }, host.cookie, status)
+  await edit({})
+  const { eid } = (await api({ op: 'publish', lid }, host.cookie)).listings[0]
+  const team = (await api({ op: 'create', eid, name: 'Original', public: true }, captain.cookie)).teams[0]
+  await edit({ min: 1, max: 1 }, 409)
+  await api({ op: 'request', eid, tid: team.id }, mate.cookie)
+  await api({ op: 'accept', eid, uid: mate.user.id }, captain.cookie)
+  await api({ op: 'register', eid, roster: [captain.user.id, mate.user.id] }, captain.cookie)
+  await edit({ min: 3 }, 409)
+  await edit({ max: 3 })
+  assert.ok((await api(null, mate.cookie)).teams[0].registered)
 })

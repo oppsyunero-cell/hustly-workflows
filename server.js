@@ -8,7 +8,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto'
 import { readFileSync, existsSync, mkdirSync } from 'node:fs'
-import { resolve, extname } from 'node:path'
+import { resolve, extname, dirname, isAbsolute } from 'node:path'
 
 import { catalog } from './events.js'
 import * as ai from './organizer.js'
@@ -18,20 +18,27 @@ const base =
   env.APP_ORIGIN || env.RENDER_EXTERNAL_URL || 'http://127.0.0.1:' + port
 const secure = base.startsWith('https://')
 const smtp = Boolean(env.SMTP_HOST),
-  demo = !smtp
-// PUBLIC_DEMO=1 allows the on-screen code mode on a public URL, for a hackathon prototype
-// that only holds fictional data. Anyone can sign in as any address in this mode.
+  demo = !smtp,
+  production = env.NODE_ENV === 'production',
+  publicDemo = env.NODE_ENV === 'demo' && env.PUBLIC_DEMO === '1'
+if (production && (!smtp || env.PUBLIC_DEMO === '1'))
+  throw Error('Production requires SMTP. Disable public demo mode.')
+if (smtp && (env.SEED_DEMO === '1' || env.PUBLIC_DEMO === '1'))
+  throw Error('Demo data and preview codes are disabled for verified accounts.')
+if (production && !isAbsolute(env.DB_PATH || ''))
+  throw Error('Set DB_PATH to an absolute SQLite file on persistent storage.')
+if (publicDemo && env.DB_PATH)
+  throw Error('The public demo uses its own sandbox database.')
 if (
   demo &&
-  env.PUBLIC_DEMO !== '1' &&
-  (env.NODE_ENV === 'production' ||
-    env.APP_ORIGIN ||
-    env.SMTP_USER ||
-    env.SMTP_PASS)
+  !publicDemo &&
+  (base !== 'http://127.0.0.1:' + port ||
+    (env.HOST && env.HOST !== '127.0.0.1') ||
+    env.SMTP_USER || env.SMTP_PASS)
 )
   throw Error('Configure SMTP and MAIL_FROM before deployment.')
 if (smtp && !env.MAIL_FROM) throw Error('Missing MAIL_FROM')
-if (env.NODE_ENV === 'production' && !secure)
+if ((production || publicDemo) && (!secure || new URL(base).origin !== base))
   throw Error('Use an HTTPS APP_ORIGIN')
 const mail =
   smtp &&
@@ -46,10 +53,15 @@ const mail =
     connectionTimeout: 10000,
     socketTimeout: 20000,
   })
-mkdirSync('data', { recursive: true })
-const db = new DatabaseSync(
-  env.DB_PATH || 'data/' + (demo ? 'sandbox' : 'members') + '.sqlite',
-)
+const database = env.DB_PATH || (demo ? 'data/sandbox.sqlite' : 'data/members.sqlite')
+if (database !== ':memory:') mkdirSync(dirname(database), { recursive: true, mode: 0o700 })
+const db = new DatabaseSync(database)
+// Never use a sandbox session or identity as proof of a verified email.
+const mode = demo ? 1 : 2
+const databaseMode = db.prepare('PRAGMA application_id').get().application_id
+if (databaseMode && databaseMode !== mode)
+  throw Error('Use separate DB_PATH files for demo and verified accounts.')
+db.exec('PRAGMA application_id=' + mode)
 db.exec(`
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS config(epoch INTEGER);
@@ -70,7 +82,11 @@ if (!get('SELECT * FROM config'))
   run('INSERT INTO config VALUES(?)', Date.now())
 if (!get("SELECT name FROM pragma_table_info('users') WHERE name='phone'"))
   db.exec('ALTER TABLE users ADD COLUMN phone TEXT')
+if (!get("SELECT name FROM pragma_table_info('users') WHERE name='needsName'"))
+  db.exec(`ALTER TABLE users ADD COLUMN needsName INTEGER NOT NULL DEFAULT 0;
+    UPDATE users SET needsName=1 WHERE name GLOB 'Member [0-9a-f][0-9a-f][0-9a-f][0-9a-f]'`)
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone ON users(phone)')
+db.exec('CREATE INDEX IF NOT EXISTS roster_team ON roster(tid)')
 if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='solo'"))
   db.exec('ALTER TABLE teams ADD COLUMN solo INTEGER DEFAULT 0')
 if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='pitch'"))
@@ -108,7 +124,7 @@ function eventOf(l) {
   }
 }
 const allEvents = () =>
-  fixed.concat(
+  (production ? [] : fixed).concat(
     all('SELECT * FROM listings WHERE published IS NOT NULL ORDER BY id').map(
       eventOf,
     ),
@@ -181,6 +197,24 @@ const own = (uid, eid) =>
     uid,
     eid,
   )
+// Only listing() (the organizer's private snapshot) includes participant names.
+// Join once for the whole event, including teams with no project yet.
+function registrations(eid) {
+  const rows = all(
+    `SELECT t.id AS tid, t.name AS team, t.solo, t.registered, t.submitted,
+            u.name, t.owner = u.id AS captain
+       FROM teams t JOIN roster r ON r.tid=t.id JOIN users u ON u.id=r.uid
+      WHERE t.eid=? AND t.registered IS NOT NULL AND t.sample=0
+      ORDER BY t.registered DESC,t.id DESC,captain DESC,r.rowid`, eid,
+  )
+  const result = []
+  for (const { name, captain, solo, ...team } of rows) {
+    if (result.at(-1)?.tid !== team.tid)
+      result.push({ ...team, solo: !!solo, members: [] })
+    result.at(-1).members.push({ name, captain: !!captain })
+  }
+  return result
+}
 function listing(l) {
   const d = JSON.parse(l.draft),
     eid = 'L' + l.id
@@ -196,6 +230,7 @@ function listing(l) {
     draft: d,
     checks: l.published ? ai.structuralChecks(d) : ai.checks(d),
     screened: l.screened,
+    registrations: l.published ? registrations(eid) : [],
     entries: entries(eid).map((t) => {
       const r = t.json && JSON.parse(t.json)
       return {
@@ -263,12 +298,12 @@ function snapshot(u) {
     teams,
     pool,
     pending,
-    user: u ? { ...u, tags: JSON.parse(u.tags) } : null,
+    user: u ? { ...u, needsName: !!u.needsName, tags: JSON.parse(u.tags) } : null,
     saved: all('SELECT eid FROM saved WHERE uid=?', uid).map((s) => s.eid),
     demo,
   }
 }
-function mutate(u, b) {
+function mutate(u, b, affected) {
   const uid = u.id,
     events = allEvents()
   if (['listing', 'publish', 'samples', 'override', 'reply'].includes(b.op))
@@ -283,10 +318,10 @@ function mutate(u, b) {
     check(
       Array.isArray(b.tags) &&
         b.tags.length <= 5 &&
-        b.tags.every((tag) => events.some((e) => e.type === tag)),
+        b.tags.every((tag) => kinds.includes(tag)),
     )
     run(
-      'UPDATE users SET name=?, tags=? WHERE id=?',
+      'UPDATE users SET name=?, tags=?, needsName=0 WHERE id=?',
       b.name.trim(),
       JSON.stringify([...new Set(b.tags)]),
       uid,
@@ -298,6 +333,15 @@ function mutate(u, b) {
   const eid = e.id,
     t = own(uid, eid),
     now = Date.now()
+  // Collect recipients before removing pending requests or locking a roster.
+  // Only the changed team, its applicants and the listing owner need updates.
+  const notifyTeam = (tid) => {
+    if (!streams.size) return
+    for (const row of all(
+      'SELECT uid FROM roster WHERE tid=? UNION SELECT uid FROM requests WHERE tid=?',
+      tid, tid,
+    )) affected.add(row.uid)
+  }
   if (b.op === 'save') {
     run(
       b.on
@@ -309,6 +353,9 @@ function mutate(u, b) {
     return
   }
   check(!e.external, 'Applications are handled by the organizer.')
+  if (t) notifyTeam(t.id)
+  if (e.org && ['register', 'solo', 'submit'].includes(b.op))
+    affected.add(get('SELECT owner FROM listings WHERE id=?', +eid.slice(1)).owner)
   if (b.op === 'submit') {
     check(
       t?.owner === uid && t.registered,
@@ -340,6 +387,8 @@ function mutate(u, b) {
     return
   }
   if (b.op === 'cancel') {
+    if (get('SELECT 1 FROM requests WHERE uid=? AND tid=?', uid, b.tid))
+      notifyTeam(b.tid)
     run('DELETE FROM requests WHERE uid=? AND tid=?', uid, b.tid)
     return
   }
@@ -360,6 +409,7 @@ function mutate(u, b) {
     )
     check(!own(id, eid), 'Already on a team for this competition.')
     check(roster(team.id).length < e.max, 'This team is full.')
+    if (b.op === 'join') notifyTeam(team.id)
     run('INSERT INTO roster VALUES(?,?,?)', id, eid, team.id)
     clear(id)
     if (roster(team.id).length === e.max)
@@ -404,6 +454,7 @@ function mutate(u, b) {
       'This team is no longer available.',
     )
     run('INSERT OR IGNORE INTO requests VALUES(?,?)', uid, team.id)
+    notifyTeam(team.id)
     return
   }
   check(t && !t.registered, 'No editable team for this event.')
@@ -474,6 +525,16 @@ function saveDraft(l, d, retained) {
   if (l.published) {
     const [issue] = ai.structuralChecks(d)
     check(!issue, 'A published listing must stay valid. ' + issue?.message)
+    if (d.min !== previous.min || d.max !== previous.max) {
+      const invalid = get(
+        `SELECT t.id FROM teams t JOIN roster r ON r.tid=t.id
+          WHERE t.eid=? AND t.sample=0 GROUP BY t.id
+          HAVING count(*) > ? OR (t.registered IS NOT NULL AND count(*) < ?)
+             OR (t.solo=0 AND ?=1) LIMIT 1`,
+        'L' + l.id, d.max, d.min, d.max,
+      )
+      check(!invalid, 'This size change conflicts with an existing team or registration.', 409)
+    }
     if (rubric(previous) !== rubric(d)) {
       run('DELETE FROM reviews WHERE tid IN (SELECT id FROM teams WHERE eid=?)', 'L' + l.id)
       run('UPDATE listings SET screened=NULL WHERE id=?', l.id)
@@ -503,6 +564,7 @@ function organize(u, b) {
   }
   check(l.published, 'Publish the listing first.')
   if (b.op === 'samples') {
+    check(demo, 'Sample entries are only available in demo mode.', 403)
     check(
       !get('SELECT 1 FROM teams WHERE eid=? AND sample=1', eid),
       'Sample submissions were already added.',
@@ -681,7 +743,35 @@ async function assist(u, b) {
     if (saved) run('UPDATE listings SET screened=? WHERE id=?', Date.now(), l.id)
   })
 }
-async function api(req, res) {
+// Only send an invalidation. Each tab fetches its own authorized snapshot.
+const streams = new Map()
+function subscribe(res, user, token) {
+  const u = user()
+  check(u, 'Sign in to receive updates.', 401)
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'X-Accel-Buffering': 'no',
+  })
+  res.write('retry: 3000\n\n')
+  streams.set(res, { uid: u.id, token })
+  const heartbeat = setInterval(() => {
+    if (!user()) {
+      res.end('data: sync\n\n')
+      return
+    }
+    res.write(': keep-alive\n\n')
+  }, 25000)
+  res.on('close', () => {
+    clearInterval(heartbeat)
+    streams.delete(res)
+  })
+}
+function closeStreams(token) {
+  for (const [res, s] of streams)
+    if (s.token === token) res.end('data: sync\n\n')
+}
+
+async function api(req, res, updates = false) {
   const token = hash(
     req.headers.cookie?.match(/(?:^|; )hustly=([a-f0-9]{64})/)?.[1] || '',
   )
@@ -691,6 +781,10 @@ async function api(req, res) {
       token,
       Date.now(),
     )
+  if (updates) {
+    check(req.method === 'GET', 'GET required.', 405)
+    return subscribe(res, user, token)
+  }
   if (req.method === 'GET') return snapshot(user())
   check(
     req.method === 'POST' &&
@@ -724,6 +818,7 @@ async function api(req, res) {
   if (b.op === 'logout') {
     run('DELETE FROM sessions WHERE id=?', token)
     cookie('', 0)
+    closeStreams(token)
     return snapshot(null)
   }
   if (b.op === 'otp' || b.op === 'verify') {
@@ -785,7 +880,7 @@ async function api(req, res) {
     )
     codes.delete(identifier)
     run(
-      `INSERT OR IGNORE INTO users(${column},name) VALUES(?,?)`,
+      `INSERT OR IGNORE INTO users(${column},name,needsName) VALUES(?,?,1)`,
       identifier,
       'Member ' + randomBytes(2).toString('hex'),
     )
@@ -794,16 +889,25 @@ async function api(req, res) {
     run('DELETE FROM sessions WHERE id=?', token)
     run('INSERT INTO sessions VALUES(?,?,?)', hash(id), u.id, now + 604800000)
     cookie(id, 604800)
+    closeStreams(token)
     return snapshot(u)
   }
   const u = user()
   check(u, 'Please sign in to continue.', 401)
+  check(!u.needsName || b.op === 'profile', 'Set your display name first.', 403)
   if (['draft', 'revise', 'reconcile', 'ask', 'screen'].includes(b.op)) {
     rate('ai' + u.id, 60, 3600000)
     await assist(u, b)
     return snapshot(user())
   }
-  transaction(() => mutate(u, b))
+  const affected = new Set([u.id])
+  transaction(() => mutate(u, b, affected))
+  const catalogChanged = b.op === 'publish' ||
+    (b.op === 'listing' && get('SELECT published FROM listings WHERE id=?', b.lid)?.published)
+  for (const [client, s] of streams) {
+    if (affected.has(s.uid) || catalogChanged)
+      client.write('data: sync\n\n')
+  }
   return snapshot(user())
 }
 // SEED_DEMO=1: on an empty database, add one published organizer listing with sample
@@ -877,7 +981,9 @@ http
     try {
       check(req.headers.host === new URL(base).host, 'Open ' + base, 403)
       const path = req.url.split('?')[0]
-      if (path === '/api') {
+      if (path === '/api/updates') {
+        await api(req, res, true)
+      } else if (path === '/api') {
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(await api(req, res)))
       } else {
