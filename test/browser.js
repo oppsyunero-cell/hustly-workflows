@@ -28,8 +28,14 @@ async function setup(width) {
   assert.equal(await p.evaluate(() => document.body.scrollWidth), width)
   return p
 }
-async function auth(p, user) {
-  await p.getByLabel('Email address').fill(user + '@example.test')
+async function auth(p, { email, phone }) {
+  if (phone) {
+    await click(p, 'Phone')
+    await p
+      .getByText('Demo: no SMS is sent, the code is shown on screen.')
+      .waitFor()
+    await p.getByLabel('Phone number').fill(phone)
+  } else await p.getByLabel('Email address').fill(email)
   await click(p, 'Get test code')
   const code = (await p.getByText(/Test code \d+/).innerText()).match(
     /\d{6}/,
@@ -45,7 +51,7 @@ try {
   await click(a, 'Previous featured competition')
   await click(a, 'View competition')
   await click(a, 'Create team')
-  await auth(a, 'captain')
+  await auth(a, { email: 'captain@example.test' })
   await a.getByLabel('Team name').fill('Example team')
   await a.getByRole('checkbox').check()
   await click(a, 'Create team')
@@ -57,7 +63,7 @@ try {
   await a.getByText('No registrations yet').waitFor()
   await click(b, 'View competition')
   await click(b, 'Join a team')
-  await auth(b, 'member')
+  await auth(b, { phone: '0912345678' })
   await b.getByLabel('Invite code').fill(code)
   await click(b, 'Join with code')
   await b.getByText('Your captain will register the team.').waitFor()
@@ -88,6 +94,7 @@ try {
   assert.equal(await b.locator('article').count(), 1)
   await click(b, 'Explore')
   await click(b, 'My account')
+  await b.getByText('+84912345678', { exact: true }).waitFor()
   await b.getByLabel('Display name').fill('Demo viewer')
   await b.getByLabel('Design', { exact: true }).check()
   await click(b, 'Save preferences')

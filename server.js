@@ -68,6 +68,9 @@ const run = (s, ...p) => db.prepare(s).run(...p),
   all = (s, ...p) => db.prepare(s).all(...p)
 if (!get('SELECT * FROM config'))
   run('INSERT INTO config VALUES(?)', Date.now())
+if (!get("SELECT name FROM pragma_table_info('users') WHERE name='phone'"))
+  db.exec('ALTER TABLE users ADD COLUMN phone TEXT')
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone ON users(phone)')
 if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='solo'"))
   db.exec('ALTER TABLE teams ADD COLUMN solo INTEGER DEFAULT 0')
 if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='pitch'"))
@@ -123,14 +126,37 @@ const entries = (eid) =>
 const hash = (v) => createHash('sha256').update(v).digest('hex')
 const random = () => randomBytes(32).toString('hex')
 const key = random(),
-  digest = (email, id, otp) =>
+  digest = (identifier, id, otp) =>
     createHmac('sha256', key)
-      .update(JSON.stringify([email, id, otp]))
+      .update(JSON.stringify([identifier, id, otp]))
       .digest()
 const codes = new Map(),
   limits = new Map()
 function check(v, error = 'Invalid request.', status = 400) {
   if (!v) throw Object.assign(Error(error), { status })
+}
+function signInIdentifier(b) {
+  const byPhone = Object.hasOwn(b, 'phone')
+  check(
+    byPhone !== Object.hasOwn(b, 'email'),
+    'Provide exactly one email or phone number.',
+  )
+  if (byPhone) {
+    check(demo, 'SMS sign-in is not available yet.')
+    const phone = typeof b.phone === 'string' ? b.phone.trim() : ''
+    check(
+      /^(?:0|\+84)[1-9]\d{8,9}$/.test(phone),
+      'Enter a valid Vietnamese phone number, such as 0912345678 or +84912345678.',
+    )
+    return { column: 'phone', identifier: phone.replace(/^0/, '+84') }
+  }
+  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : ''
+  check(
+    email.length <= 254 &&
+      /^[a-z0-9_+.'%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email),
+    'Enter a valid email.',
+  )
+  return { column: 'email', identifier: email }
 }
 function rate(k, n, ms) {
   const now = Date.now(),
@@ -700,14 +726,7 @@ async function api(req, res) {
     return snapshot(null)
   }
   if (b.op === 'otp' || b.op === 'verify') {
-    const email = String(b.email || '')
-      .trim()
-      .toLowerCase()
-    check(
-      email.length <= 254 &&
-        /^[a-z0-9_+.'%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email),
-      'Enter a valid email.',
-    )
+    const { column, identifier } = signInIdentifier(b)
     const now = Date.now()
     if (b.op === 'otp') {
       // The trusted proxy appends the client address after any client-supplied values.
@@ -716,18 +735,18 @@ async function api(req, res) {
           String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) ||
         req.socket.remoteAddress
       rate('ip' + ip, 40, 900000)
-      const previous = codes.get(email)
+      const previous = codes.get(identifier)
       check(
         !previous || previous.sent + 30000 <= now,
         'Wait 30 seconds before requesting another code.',
         429,
       )
-      rate('mail' + email, 6, 3600000)
+      rate('otp' + identifier, 6, 3600000)
       const otp = String(randomInt(0, 1000000)).padStart(6, '0'),
         id = random()
-      codes.set(email, {
+      codes.set(identifier, {
         id,
-        hash: digest(email, id, otp),
+        hash: digest(identifier, id, otp),
         sent: now,
         until: now + 600000,
         left: 5,
@@ -736,7 +755,7 @@ async function api(req, res) {
         try {
           await mail.sendMail({
             from: env.MAIL_FROM,
-            to: email,
+            to: identifier,
             subject: 'Your Hustly verification code',
             text:
               'Enter ' +
@@ -744,7 +763,7 @@ async function api(req, res) {
               ' in Hustly within 10 minutes. Never share this code. If you did not request it, ignore this email.',
           })
         } catch {
-          if (codes.get(email)?.id === id) codes.delete(email)
+          if (codes.get(identifier)?.id === id) codes.delete(identifier)
           check(
             false,
             'Email could not be sent. Check the mail service and retry.',
@@ -753,23 +772,23 @@ async function api(req, res) {
         }
       return { id, preview: demo ? otp : undefined }
     }
-    const c = codes.get(email)
+    const c = codes.get(identifier)
     check(
       c && c.id === b.id && c.until > now && c.left > 0,
       'Code expired or replaced. Request a new one.',
     )
     c.left--
     check(
-      timingSafeEqual(c.hash, digest(email, b.id, String(b.code))),
+      timingSafeEqual(c.hash, digest(identifier, b.id, String(b.code))),
       'Incorrect code. ' + c.left + ' attempts left.',
     )
-    codes.delete(email)
+    codes.delete(identifier)
     run(
-      'INSERT OR IGNORE INTO users(email,name) VALUES(?,?)',
-      email,
+      `INSERT OR IGNORE INTO users(${column},name) VALUES(?,?)`,
+      identifier,
       'Member ' + randomBytes(2).toString('hex'),
     )
-    const u = get('SELECT * FROM users WHERE email=?', email),
+    const u = get(`SELECT * FROM users WHERE ${column}=?`, identifier),
       id = random()
     run('DELETE FROM sessions WHERE id=?', token)
     run('INSERT INTO sessions VALUES(?,?,?)', hash(id), u.id, now + 604800000)

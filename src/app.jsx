@@ -29,6 +29,7 @@ import {
   X,
   ArrowDownWideNarrow,
   Mail,
+  Phone,
   KeyRound,
   Copy,
   LogOut,
@@ -263,11 +264,14 @@ function Card({ ai, e, onSave, show, saved, t, pending, matched, teams }) {
   )
 }
 function Auth({ demo, done, back, heading }) {
-  const [email, change] = useState(''),
+  const [method, setMethod] = useState('email'),
+    [value, change] = useState(''),
     [otp, setOtp] = useState(null),
     [busy, wait] = useState(false),
     [err, error] = useState(''),
     [seconds, tick] = useState(0)
+  const byPhone = method === 'phone'
+  const identifier = byPhone ? value.trim().replace(/^0/, '+84') : value
   useEffect(() => {
     if (seconds) {
       const id = setTimeout(() => tick(seconds - 1), 1000)
@@ -278,9 +282,11 @@ function Auth({ demo, done, back, heading }) {
     wait(true)
     error('')
     try {
-      if (code) await done(await api({ op: 'verify', email, id: otp.id, code }))
+      const contact = { [method]: identifier }
+      if (code)
+        await done(await api({ op: 'verify', ...contact, id: otp.id, code }))
       else {
-        setOtp(await api({ op: 'otp', email }))
+        setOtp(await api({ op: 'otp', ...contact }))
         tick(30)
       }
     } catch (e) {
@@ -291,26 +297,55 @@ function Auth({ demo, done, back, heading }) {
   }
   return (
     <>
-      <div className="symbol">{otp ? <KeyRound /> : <Mail />}</div>
+      <div className="symbol">
+        {otp ? <KeyRound /> : byPhone ? <Phone /> : <Mail />}
+      </div>
       <D.Title>{otp ? 'Check your code' : heading}</D.Title>
       <p>
         {otp
           ? 'Enter the six-digit code for ' +
-            email +
+            identifier +
             '. It expires in 10 minutes.'
-          : 'Use your email to sign in or create an account. No password needed.'}
+          : byPhone
+            ? 'Use your Vietnamese phone number to sign in or create an account.'
+            : 'Use your email to sign in or create an account. No password needed.'}
       </p>
       <form key={otp?.id || 'start'} onSubmit={form(({ code }) => send(code))}>
+        {demo && !otp && (
+          <div className="cats" role="group" aria-label="Sign-in method">
+            {['email', 'phone'].map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={method === option}
+                disabled={busy}
+                onClick={() => {
+                  if (method === option) return
+                  setMethod(option)
+                  change('')
+                  error('')
+                }}
+              >
+                {option === 'phone' ? 'Phone' : 'Email'}
+              </button>
+            ))}
+          </div>
+        )}
         {!otp ? (
           <label>
-            Email address
+            {byPhone ? 'Phone number' : 'Email address'}
             <input
+              key={method}
               autoFocus
-              type="email"
-              placeholder="you@example.com"
-              value={email}
+              type={byPhone ? 'tel' : 'email'}
+              placeholder={
+                byPhone ? '0912345678 or +84912345678' : 'you@example.com'
+              }
+              value={value}
               onChange={pick(change)}
-              autoComplete="email"
+              autoComplete={byPhone ? 'tel' : 'email'}
+              readOnly={busy}
+              aria-describedby={demo ? 'auth-note' : undefined}
               required
             />
           </label>
@@ -331,12 +366,14 @@ function Auth({ demo, done, back, heading }) {
           </label>
         )}
         {demo && (
-          <div className="note">
-            Local preview · No email is sent.{' '}
+          <div className="note" id="auth-note">
+            {byPhone
+              ? 'Demo: no SMS is sent, the code is shown on screen.'
+              : 'Local preview · No email is sent.'}
             {otp ? (
               <b className="block mt-1 text-lg">Test code {otp.preview}</b>
             ) : (
-              'Use a fictional address such as alex@example.com.'
+              !byPhone && ' Use a fictional address such as alex@example.com.'
             )}
           </div>
         )}
@@ -360,12 +397,13 @@ function Auth({ demo, done, back, heading }) {
             <button
               type="button"
               className="link"
+              disabled={busy}
               onClick={() => {
                 setOtp(null)
                 error('')
               }}
             >
-              Change email
+              {byPhone ? 'Change phone number' : 'Change email'}
             </button>
             <button
               type="button"
@@ -2508,7 +2546,7 @@ function App() {
             {panel === 'profile' && user && (
               <>
                 <D.Title>My account</D.Title>
-                <p>{user.email}</p>
+                <p>{user.email ?? user.phone}</p>
                 <form
                   onSubmit={(ev) => {
                     ev.preventDefault()

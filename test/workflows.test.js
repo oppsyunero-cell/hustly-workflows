@@ -46,13 +46,14 @@ test('OTP verification, resend limit, invalidation and session revocation', asyn
   const api = await boot(t, 4361),
     email = 'a@example.test'
   await api({ op: 'save', eid: 'green', on: true }, '', 401)
-  const { id, preview } = await api({ op: 'otp', email })
+  const { id, preview } = await api({ op: 'otp', email: ' A@Example.test ' })
   await api({ op: 'otp', email }, '', 429)
   const verify = { op: 'verify', id, email, code: preview }
   await api({ ...verify, email: 'b@example.test' }, '', 400)
   await api({ ...verify, code: 'bad' }, '', 400)
   const { cookie, user } = await api(verify)
   assert.equal(user.email, email)
+  assert.equal(user.phone, null)
   await api(verify, '', 400)
   await api({ op: 'logout' }, cookie)
   assert.equal((await api(null, cookie)).user, null)
@@ -68,6 +69,72 @@ test('OTP verification, resend limit, invalidation and session revocation', asyn
     '',
     400,
   )
+})
+test('Demo phone OTP shares resend limits, codes and accounts across Vietnamese formats', async (t) => {
+  const api = await boot(t, 4364)
+  const local = '0912345678',
+    phone = '+84912345678'
+  const first = await api({ op: 'otp', phone: local })
+  assert.match(first.preview, /^\d{6}$/)
+  await api({ op: 'otp', phone }, '', 429)
+  const verify = { op: 'verify', phone, id: first.id, code: first.preview }
+  const { user, cookie } = await api(verify)
+  assert.equal(user.phone, phone)
+  assert.equal(user.email, null)
+  assert.match(user.name, /^Member [0-9a-f]{4}$/)
+  assert.deepEqual((await api(null, cookie)).user, user)
+  await api({ ...verify, phone: local }, '', 400)
+
+  const second = await api({ op: 'otp', phone })
+  const again = await api({
+    op: 'verify',
+    phone: local,
+    id: second.id,
+    code: second.preview,
+  })
+  assert.equal(again.user.id, user.id)
+
+  const other = await api({ op: 'otp', phone: '02412345678' })
+  const result = await api({
+    op: 'verify',
+    phone: '+842412345678',
+    id: other.id,
+    code: other.preview,
+  })
+  assert.notEqual(result.user.id, user.id)
+})
+test('OTP and verification require exactly one valid email or phone', async (t) => {
+  const api = await boot(t, 4365)
+  const email = 'member@example.test',
+    phone = '0912345678'
+  for (const op of ['otp', 'verify']) {
+    for (const fields of [{}, { email, phone }, { email, phone: '' }]) {
+      const result = await api({ op, ...fields }, '', 400)
+      assert.match(result.error, /exactly one/i)
+    }
+    for (const invalid of [
+      '',
+      '091234567',
+      '+8491234567890',
+      '912345678',
+      '+84912x45678',
+      '+840912345678',
+      [phone],
+    ]) {
+      const result = await api({ op, phone: invalid }, '', 400)
+      assert.match(result.error, /phone number/i)
+    }
+  }
+})
+test('SMTP mode rejects phone requests and verification', async (t) => {
+  const api = await boot(t, 4366, {
+    SMTP_HOST: 'localhost',
+    MAIL_FROM: 'test@hustly.example',
+  })
+  for (const op of ['otp', 'verify']) {
+    const result = await api({ op, phone: '0912345678' }, '', 400)
+    assert.equal(result.error, 'SMS sign-in is not available yet.')
+  }
 })
 test('Roster invariants, isolation, invitation, approval, submission and event ownership', async (t) => {
   const api = await boot(t, 4362)
