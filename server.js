@@ -11,14 +11,19 @@ import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
 
 import { catalog } from './events.js'
+import * as ai from './organizer.js'
 const env = process.env,
   port = Number(env.PORT || 4173)
-const base = env.APP_ORIGIN || 'http://127.0.0.1:' + port
+const base =
+  env.APP_ORIGIN || env.RENDER_EXTERNAL_URL || 'http://127.0.0.1:' + port
 const secure = base.startsWith('https://')
 const smtp = Boolean(env.SMTP_HOST),
   demo = !smtp
+// PUBLIC_DEMO=1 allows the on-screen code mode on a public URL, for a hackathon prototype
+// that only holds fictional data. Anyone can sign in as any address in this mode.
 if (
   demo &&
+  env.PUBLIC_DEMO !== '1' &&
   (env.NODE_ENV === 'production' ||
     env.APP_ORIGIN ||
     env.SMTP_USER ||
@@ -54,6 +59,9 @@ CREATE TABLE IF NOT EXISTS saved(uid INTEGER REFERENCES users,eid TEXT,PRIMARY K
 CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY,eid TEXT,name TEXT,owner INTEGER REFERENCES users,code TEXT UNIQUE,public INTEGER,registered INTEGER,entry TEXT,submitted INTEGER, UNIQUE(eid,id));
 CREATE TABLE IF NOT EXISTS roster(uid INTEGER REFERENCES users,eid TEXT,tid INTEGER,PRIMARY KEY(uid,eid),FOREIGN KEY(eid,tid) REFERENCES teams(eid,id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS requests(uid INTEGER REFERENCES users,tid INTEGER REFERENCES teams ON DELETE CASCADE,PRIMARY KEY(uid,tid));
+CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,brief TEXT,draft TEXT,published INTEGER,updated INTEGER,screened INTEGER);
+CREATE TABLE IF NOT EXISTS reviews(tid INTEGER PRIMARY KEY REFERENCES teams ON DELETE CASCADE,json TEXT,override INTEGER);
+CREATE TABLE IF NOT EXISTS questions(id INTEGER PRIMARY KEY,eid TEXT,uid INTEGER REFERENCES users,q TEXT,a TEXT,by TEXT,escalated INTEGER,at INTEGER);
 `)
 const run = (s, ...p) => db.prepare(s).run(...p),
   get = (s, ...p) => db.prepare(s).get(...p),
@@ -62,7 +70,54 @@ if (!get('SELECT * FROM config'))
   run('INSERT INTO config VALUES(?)', Date.now())
 if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='solo'"))
   db.exec('ALTER TABLE teams ADD COLUMN solo INTEGER DEFAULT 0')
-const events = catalog(get('SELECT * FROM config').epoch)
+if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='pitch'"))
+  db.exec(
+    'ALTER TABLE teams ADD COLUMN pitch TEXT; ALTER TABLE teams ADD COLUMN sample INTEGER DEFAULT 0',
+  )
+const fixed = catalog(get('SELECT * FROM config').epoch)
+const kinds = [...new Set(fixed.map((e) => e.type))]
+// Organizer listings become events once published. Their ids start with L.
+function eventOf(l) {
+  const d = JSON.parse(l.draft)
+  return {
+    id: 'L' + l.id,
+    title: d.title,
+    host: d.host,
+    type: d.type,
+    location: d.location || 'Online',
+    min: d.min,
+    max: d.max,
+    closes: ai.endOf(d.registration_deadline),
+    round: ai.endOf(d.submission_deadline),
+    prize: d.prize,
+    currency: d.currency ?? 'VND',
+    about: d.summary,
+    art: ai.ART[l.id % ai.ART.length],
+    org: true,
+    details: {
+      eligibility: d.eligibility,
+      timeline: d.timeline,
+      judging: d.judging,
+      faq: d.faq,
+    },
+  }
+}
+const allEvents = () =>
+  fixed.concat(
+    all('SELECT * FROM listings WHERE published IS NOT NULL ORDER BY id').map(
+      eventOf,
+    ),
+  )
+const mine = (uid, lid) => {
+  const l = get('SELECT * FROM listings WHERE id=? AND owner=?', lid, uid)
+  check(l, 'Listing not found.', 404)
+  return l
+}
+const entries = (eid) =>
+  all(
+    'SELECT t.*,r.json,r.override FROM teams t LEFT JOIN reviews r ON r.tid=t.id WHERE t.eid=? AND t.submitted IS NOT NULL ORDER BY t.submitted',
+    eid,
+  )
 const hash = (v) => createHash('sha256').update(v).digest('hex')
 const random = () => randomBytes(32).toString('hex')
 const key = random(),
@@ -98,6 +153,47 @@ const own = (uid, eid) =>
     uid,
     eid,
   )
+function listing(l) {
+  const d = JSON.parse(l.draft),
+    eid = 'L' + l.id
+  d.currency ??= 'VND'
+  return {
+    id: l.id,
+    eid: l.published ? eid : null,
+    status: l.published ? 'published' : 'draft',
+    brief: l.brief,
+    updated: l.updated,
+    draft: d,
+    checks: l.published ? ai.structuralChecks(d) : ai.checks(d),
+    screened: l.screened,
+    entries: entries(eid).map((t) => {
+      const r = t.json && JSON.parse(t.json)
+      return {
+        tid: t.id,
+        team: t.name,
+        members: roster(t.id).map((m) => m.name),
+        link: t.entry,
+        pitch: t.pitch,
+        submitted: t.submitted,
+        sample: !!t.sample,
+        review:
+          r || t.override != null
+            ? {
+                scores: r?.scores || [],
+                summary: r?.summary || '',
+                flags: r?.flags || [],
+                total: r ? ai.total(d.judging, r.scores) : null,
+                override: t.override ?? null,
+              }
+            : null,
+      }
+    }),
+    questions: all(
+      'SELECT q.id,q.uid,u.name,q.q,q.a,q.by,q.escalated,q.at FROM questions q JOIN users u ON u.id=q.uid WHERE q.eid=? ORDER BY q.at DESC',
+      eid,
+    ).map((q) => ({ ...q, escalated: !!q.escalated })),
+  }
+}
 function snapshot(u) {
   const uid = u?.id || 0
   const teams = all(
@@ -123,7 +219,16 @@ function snapshot(u) {
     uid,
   )
   return {
-    events,
+    events: allEvents(),
+    ai: ai.live ? 'live' : 'simulated',
+    listings: all(
+      'SELECT * FROM listings WHERE owner=? ORDER BY updated DESC',
+      uid,
+    ).map(listing),
+    asked: all(
+      'SELECT id,eid,q,a,by,escalated,at FROM questions WHERE uid=? ORDER BY at DESC',
+      uid,
+    ).map((q) => ({ ...q, escalated: !!q.escalated })),
     teams,
     pool,
     pending,
@@ -133,7 +238,10 @@ function snapshot(u) {
   }
 }
 function mutate(u, b) {
-  const uid = u.id
+  const uid = u.id,
+    events = allEvents()
+  if (['listing', 'publish', 'samples', 'override', 'reply'].includes(b.op))
+    return organize(u, b)
   if (b.op === 'profile') {
     check(
       typeof b.name === 'string' &&
@@ -176,6 +284,13 @@ function mutate(u, b) {
       'Only a registered captain can submit.',
     )
     check(now < e.round, 'The submission period has ended.')
+    if (e.org)
+      check(
+        typeof b.pitch === 'string' &&
+          b.pitch.trim().length >= 20 &&
+          b.pitch.length <= 2000,
+        'Add a pitch of 20 to 2000 characters.',
+      )
     check(
       typeof b.link === 'string' &&
         b.link.length < 1000 &&
@@ -183,7 +298,14 @@ function mutate(u, b) {
         new URL(b.link).protocol === 'https:',
       'Enter a valid HTTPS link.',
     )
-    run('UPDATE teams SET entry=?,submitted=? WHERE id=?', b.link, now, t.id)
+    run(
+      'UPDATE teams SET entry=?,submitted=?,pitch=? WHERE id=?',
+      b.link,
+      now,
+      e.org ? b.pitch.trim() : null,
+      t.id,
+    )
+    if (e.org) run('DELETE FROM reviews WHERE tid=?', t.id)
     return
   }
   if (b.op === 'cancel') {
@@ -287,6 +409,214 @@ function mutate(u, b) {
   run('UPDATE teams SET registered=? WHERE id=?', now, t.id)
   run('DELETE FROM requests WHERE tid=?', t.id)
 }
+function transaction(write) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    write()
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+
+const rubric = (d) =>
+  JSON.stringify(d.judging.map((j) => [j.criterion, j.weight]).sort())
+
+function saveDraft(l, d) {
+  if (l.published) {
+    const [issue] = ai.structuralChecks(d)
+    check(!issue, 'A published listing must stay valid. ' + issue?.message)
+    if (rubric(JSON.parse(l.draft)) !== rubric(d)) {
+      run('DELETE FROM reviews WHERE tid IN (SELECT id FROM teams WHERE eid=?)', 'L' + l.id)
+      run('UPDATE listings SET screened=NULL WHERE id=?', l.id)
+    }
+  }
+  run('UPDATE listings SET draft=?,updated=? WHERE id=?', JSON.stringify(d), Date.now(), l.id)
+}
+
+// Organizer operations that only touch the database (run inside the mutate transaction).
+function organize(u, b) {
+  const l = mine(u.id, b.lid),
+    eid = 'L' + l.id,
+    now = Date.now()
+  if (b.op === 'listing') return saveDraft(l, ai.normalize(b.draft, kinds))
+  if (b.op === 'publish') {
+    check(!l.published, 'This listing is already published.')
+    const c = ai.checks(JSON.parse(l.draft))
+    check(!c.length, 'Fix before publishing: ' + c[0]?.message)
+    run('UPDATE listings SET published=?,updated=? WHERE id=?', now, now, l.id)
+    return
+  }
+  check(l.published, 'Publish the listing first.')
+  if (b.op === 'samples') {
+    check(
+      !get('SELECT 1 FROM teams WHERE eid=? AND sample=1', eid),
+      'Sample submissions were already added.',
+    )
+    const d = JSON.parse(l.draft)
+    const extraNames = ['Anh', 'Binh', 'Chau', 'Dung', 'Hanh', 'Khoa', 'Lan', 'Tuan']
+    ai.SAMPLES.forEach(([team, ...rest], i) => {
+      const pitch = rest.pop(),
+        people = rest.slice(0, d.max)
+      while (people.length < d.min)
+        people.push(extraNames[people.length - 2] + ' ' + people[0].split(' ').at(-1))
+      const ids = people.map((name, j) => {
+        const email = `sample${l.id}-${i}-${j}@example.test`
+        run('INSERT OR IGNORE INTO users(email,name) VALUES(?,?)', email, name)
+        return get('SELECT id FROM users WHERE email=?', email).id
+      })
+      const tid = run(
+        'INSERT INTO teams(eid,name,owner,code,public,registered,entry,submitted,pitch,sample,solo) VALUES(?,?,?,?,0,?,?,?,?,1,?)',
+        eid,
+        team,
+        ids[0],
+        randomBytes(6).toString('hex').toUpperCase(),
+        now,
+        'https://example.test/' + team.toLowerCase().replace(/\W+/g, '-'),
+        now + i,
+        pitch,
+        +(ids.length === 1),
+      ).lastInsertRowid
+      for (const id of ids) run('INSERT INTO roster VALUES(?,?,?)', id, eid, tid)
+    })
+    return
+  }
+  if (b.op === 'override') {
+    check(
+      get(
+        'SELECT 1 FROM teams WHERE id=? AND eid=? AND submitted IS NOT NULL',
+        b.tid,
+        eid,
+      ),
+      'Entry not found.',
+    )
+    check(
+      b.total === null ||
+        (Number.isInteger(b.total) && b.total >= 0 && b.total <= 100),
+      'Enter a score from 0 to 100.',
+    )
+    run(
+      'INSERT INTO reviews(tid,override) VALUES(?,?) ON CONFLICT(tid) DO UPDATE SET override=excluded.override',
+      b.tid,
+      b.total,
+    )
+    return
+  }
+  check(b.op === 'reply')
+  const q = get('SELECT * FROM questions WHERE id=? AND eid=?', b.qid, eid)
+  check(q, 'Question not found.')
+  const a = typeof b.a === 'string' ? b.a.trim() : ''
+  check(a && a.length <= 800, 'Enter an answer of up to 800 characters.')
+  run("UPDATE questions SET a=?,by='organizer' WHERE id=?", a, q.id)
+  if (b.faq) {
+    const d = JSON.parse(l.draft)
+    const existing = d.faq.find((f) => f.qid === q.id)
+    if (existing) existing.a = a
+    else d.faq = [...d.faq, { qid: q.id, q: q.q.slice(0, 240), a }].slice(-20)
+    run(
+      'UPDATE listings SET draft=?,updated=? WHERE id=?',
+      JSON.stringify(d),
+      now,
+      l.id,
+    )
+  }
+}
+// AI operations: the model call runs outside any transaction, then results are written.
+async function assist(u, b) {
+  const now = Date.now(),
+    str = (v, lo, hi, msg) => {
+      const s = typeof v === 'string' ? v.trim() : ''
+      check(s.length >= lo && s.length <= hi, msg)
+      return s
+    }
+  if (b.op === 'draft') {
+    const brief = str(
+      b.brief,
+      40,
+      20000,
+      'Paste a brief of 40 to 20,000 characters.',
+    )
+    const d = await ai.draft(brief, kinds, now)
+    run(
+      'INSERT INTO listings(owner,brief,draft,updated) VALUES(?,?,?,?)',
+      u.id,
+      brief,
+      JSON.stringify(d),
+      Date.now(),
+    )
+    return
+  }
+  if (b.op === 'revise') {
+    const l = mine(u.id, b.lid),
+      note = str(b.note, 1, 1000, 'Write an instruction of up to 1,000 characters.')
+    const d = await ai.revise(JSON.parse(l.draft), note, l.brief, kinds, now)
+    transaction(() => {
+      const fresh = mine(u.id, b.lid)
+      check(
+        fresh.updated === l.updated && fresh.draft === l.draft,
+        'The listing changed while AI was working. Try again.',
+        409,
+      )
+      saveDraft(fresh, d)
+    })
+    return
+  }
+  if (b.op === 'ask') {
+    const e = allEvents().find((e) => e.id === b.eid && e.org)
+    check(e, 'Competition not found.')
+    const q = str(b.q, 3, 600, 'Write a question of up to 600 characters.')
+    rate('ask' + u.id, 20, 3600000)
+    const { issues, ...facts } = JSON.parse(
+      get('SELECT draft FROM listings WHERE id=?', +e.id.slice(1)).draft,
+    )
+    const r = await ai.ask(facts, q)
+    run(
+      'INSERT INTO questions(eid,uid,q,a,by,escalated,at) VALUES(?,?,?,?,?,?,?)',
+      e.id,
+      u.id,
+      q,
+      r.found ? r.answer : null,
+      r.found ? 'ai' : null,
+      +!r.found,
+      Date.now(),
+    )
+    return
+  }
+  check(b.op === 'screen')
+  const l = mine(u.id, b.lid)
+  check(l.published, 'Publish the listing first.')
+  const list = entries('L' + l.id).map((t) => ({
+    tid: t.id,
+    team: t.name,
+    link: t.entry,
+    pitch: t.pitch,
+    submitted: t.submitted,
+  }))
+  check(list.length, 'There are no submissions to screen yet.')
+  const draft = JSON.parse(l.draft)
+  const reviews = await ai.screen(draft, list)
+  transaction(() => {
+    check(
+      rubric(JSON.parse(mine(u.id, l.id).draft)) === rubric(draft),
+      'Judging criteria changed while AI was working. Try again.',
+      409,
+    )
+    const originals = new Map(list.map((t) => [t.tid, t]))
+    let saved = 0
+    for (const r of reviews) {
+      const t = originals.get(r.tid)
+      saved += run(
+        `INSERT INTO reviews(tid,json)
+         SELECT id,? FROM teams WHERE id=? AND pitch IS ? AND submitted=? AND entry=?
+         ON CONFLICT(tid) DO UPDATE SET json=excluded.json`,
+        JSON.stringify({ scores: r.scores, summary: r.summary, flags: r.flags }),
+        t.tid, t.pitch, t.submitted, t.link,
+      ).changes
+    }
+    if (saved) run('UPDATE listings SET screened=? WHERE id=?', Date.now(), l.id)
+  })
+}
 async function api(req, res) {
   const token = hash(
     req.headers.cookie?.match(/(?:^|; )hustly=([a-f0-9]{64})/)?.[1] || '',
@@ -308,7 +638,7 @@ async function api(req, res) {
   let body = ''
   for await (const chunk of req) {
     body += chunk
-    check(body.length < 8192)
+    check(body.length < 49152, 'Request too large.', 413)
   }
   let b
   try {
@@ -342,7 +672,12 @@ async function api(req, res) {
     )
     const now = Date.now()
     if (b.op === 'otp') {
-      rate('ip' + req.socket.remoteAddress, 40, 900000)
+      // The trusted proxy appends the client address after any client-supplied values.
+      const ip =
+        (env.TRUST_PROXY === '1' &&
+          String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) ||
+        req.socket.remoteAddress
+      rate('ip' + ip, 40, 900000)
       const previous = codes.get(email)
       check(
         !previous || previous.sent + 30000 <= now,
@@ -405,15 +740,63 @@ async function api(req, res) {
   }
   const u = user()
   check(u, 'Please sign in to continue.', 401)
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    mutate(u, b)
-    db.exec('COMMIT')
-  } catch (e) {
-    db.exec('ROLLBACK')
-    throw e
+  if (['draft', 'revise', 'ask', 'screen'].includes(b.op)) {
+    rate('ai' + u.id, 60, 3600000)
+    await assist(u, b)
+    return snapshot(user())
   }
+  transaction(() => mutate(u, b))
   return snapshot(user())
+}
+// SEED_DEMO=1: on an empty database, add one published organizer listing with sample
+// submissions so a judge can sign in as organizer@example.test and try screening at once.
+if (env.SEED_DEMO === '1' && !get('SELECT 1 FROM listings')) {
+  const at = (days) => ai.today(Date.now() + days * 86400000)
+  run(
+    "INSERT OR IGNORE INTO users(email,name) VALUES('organizer@example.test','Demo Organizer')",
+  )
+  const org = get("SELECT * FROM users WHERE email='organizer@example.test'")
+  const d = ai.normalize(
+    {
+      title: 'Student Startup Sprint 2027',
+      host: 'Demo Innovation Club (fictional)',
+      type: 'Pitch / Startup',
+      location: 'Online',
+      min: 2,
+      max: 3,
+      prize: 20000000,
+      registration_deadline: at(10),
+      submission_deadline: at(20),
+      summary:
+        'Build a product that makes student life in Vietnam easier. Submit a working prototype link and a short pitch. Fictional demo listing.',
+      eligibility: ['University students in Vietnam', 'Teams of 2-3 people'],
+      timeline: [
+        { label: 'Registration closes', date: at(10), detail: '' },
+        { label: 'Final submission', date: at(20), detail: 'Prototype link and pitch' },
+      ],
+      judging: [
+        { criterion: 'Problem & evidence', weight: 30, description: 'A real problem backed by interviews or data.' },
+        { criterion: 'Working prototype', weight: 30, description: 'A demo that runs the main flow.' },
+        { criterion: 'Feasibility', weight: 20, description: 'Realistic cost, data and timeline.' },
+        { criterion: 'Clarity', weight: 20, description: 'Clear, specific pitch.' },
+      ],
+      faq: [
+        { q: 'Can first-year students join?', a: 'Yes. Any university student in Vietnam can join.' },
+        { q: 'Do we need to write code?', a: 'No. No-code prototypes are accepted if the main flow is clickable.' },
+      ],
+      issues: [],
+    },
+    kinds,
+  )
+  const lid = run(
+    'INSERT INTO listings(owner,brief,draft,published,updated) VALUES(?,?,?,?,?)',
+    org.id,
+    'Seeded demo listing.',
+    JSON.stringify(d),
+    Date.now(),
+    Date.now(),
+  ).lastInsertRowid
+  organize(org, { op: 'samples', lid })
 }
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -460,7 +843,7 @@ http
       )
     }
   })
-  .listen(port, '127.0.0.1', () =>
+  .listen(port, env.HOST || '127.0.0.1', () =>
     console.log(
       'Hustly ' + base + (demo ? ' • local OTP preview' : ' • SMTP mode'),
     ),

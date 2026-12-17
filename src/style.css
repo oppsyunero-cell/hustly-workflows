@@ -539,12 +539,19 @@
     margin-top: 22px;
   }
   .modal label,
+  .organize label,
   .modal legend {
     font-size: 14px;
     font-weight: 600;
   }
   .modal input:not([type='checkbox']),
-  .modal select {
+  .modal select,
+  .modal textarea,
+  .organize input:not([type='checkbox']),
+  .organize select,
+  .organize textarea {
+    min-width: 0;
+    background: white;
     display: block;
     width: 100%;
     border: 1px solid #cedad4;
@@ -584,6 +591,118 @@
     padding: 14px 0;
     font-size: 14px;
   }
+  textarea {
+    resize: vertical;
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 12px;
+    background: #f0f3f2;
+    color: #42534d;
+    padding: 5px 9px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .organize {
+    overflow-wrap: anywhere;
+  }
+  .organize :disabled {
+    cursor: not-allowed;
+  }
+  .org-line,
+  .listing,
+  .editor-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .org-line {
+    flex-wrap: wrap;
+  }
+  .listing,
+  .org-section {
+    padding: clamp(16px, 2vw, 26px);
+    gap: 16px;
+  }
+  .listing {
+    flex-direction: row;
+    text-align: left;
+  }
+  .editor-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr);
+    align-items: start;
+    gap: 20px;
+  }
+  .draft-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    border-top: 1px solid #e6ece9;
+    padding-top: 14px;
+  }
+  .editor-actions {
+    position: sticky;
+    bottom: 8px;
+    margin-top: 20px;
+    padding: 14px 18px;
+    background: white;
+    border: 1px solid #dce3df;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px #09271b12;
+    z-index: 2;
+  }
+  .editor-actions .btn {
+    width: auto;
+    white-space: nowrap;
+  }
+  .organize :focus {
+    scroll-margin-block: 16px 150px;
+  }
+  .submissions {
+    table-layout: fixed;
+    width: 100%;
+    font-size: 14px;
+    text-align: left;
+  }
+  .submissions th,
+  .submissions td {
+    padding: 20px;
+    vertical-align: top;
+  }
+  .submissions th {
+    background: #f0f6f2;
+    padding-block: 14px;
+    font-size: 13px;
+  }
+  .submissions th:first-child {
+    width: 30%;
+  }
+  .submissions th:last-child {
+    width: 23%;
+  }
+  .submissions td {
+    border-top: 1px solid #e6ece9;
+  }
+  details[open] + .excerpt {
+    display: none;
+  }
+  .score[open] {
+    flex-basis: 100%;
+  }
+  .score[open] svg {
+    transform: rotate(180deg);
+  }
   @media (max-width: 1110px) {
     .wrap {
       width: 94%;
@@ -615,6 +734,11 @@
     }
     .facts span + span {
       padding-left: 10px;
+    }
+  }
+  @media (min-width: 961px) and (max-width: 1050px) {
+    .top:has(nav button:nth-child(5)) .account b {
+      max-width: 76px;
     }
   }
   @media (max-width: 960px) {
@@ -681,6 +805,48 @@
     }
     .search {
       width: 235px;
+    }
+  }
+  @media (max-width: 840px) {
+    .editor-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .editor-grid aside {
+      grid-row: 1;
+    }
+    .submissions,
+    .submissions tbody,
+    .submissions td {
+      display: block;
+    }
+    .submissions thead {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    .submissions tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+      padding: 18px;
+    }
+    .submissions tr + tr {
+      border-top: 1px solid #cedad4;
+    }
+    .submissions td {
+      border: 0;
+      padding: 0;
+    }
+    .submissions form {
+      display: flex;
+      align-items: end;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .submissions input {
+      max-width: 120px;
+    }
+    .submissions form .link {
+      min-height: 48px;
     }
   }
   @media (max-width: 740px) {
@@ -782,6 +948,29 @@
     }
   }
   @media (max-width: 620px) {
+    nav:has(button:nth-child(5)) button {
+      flex-direction: column;
+      justify-content: center;
+      gap: 1px;
+      font-size: clamp(10px, 3vw, 12px);
+    }
+    nav:has(button:nth-child(5)) svg {
+      display: block;
+      height: 17px;
+      width: 17px;
+    }
+    .editor-actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      padding: 12px;
+    }
+    .editor-actions p {
+      font-size: 12px;
+    }
+    .editor-actions .btn {
+      flex: 1;
+    }
     .cards {
       grid-template-columns: minmax(0, 1fr);
       gap: 20px;

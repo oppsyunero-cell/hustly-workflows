@@ -2,6 +2,15 @@
 
 Bản web độc lập phục vụ thử nghiệm quy trình đăng ký. [Báo cáo khảo sát](AUDIT.md) và [bằng chứng công khai](workflow-evidence.json) mô tả trang gốc. Bản mới không kết nối vào tài khoản hay hệ thống sản xuất của Hustly Space.
 
+## AI Organizer Assistant (HACK@HUSTLY 2026)
+
+Trợ lý AI cho ban tổ chức: dán mô tả thô → AI soạn tin đăng đầy đủ và chỉ ra mâu thuẫn → đăng → AI trả lời câu hỏi thí sinh từ tin đăng → AI sàng lọc bài nộp theo rubric, gắn cờ bài cần xem lại. Xem [PLAN.md](PLAN.md).
+
+- Đặt `ANTHROPIC_API_KEY` trong `.env` để dùng AI thật (mặc định `claude-opus-5-5`). Không có khóa thì ứng dụng chạy bản mô phỏng theo quy tắc, có nhãn "Simulated AI".
+- `SEED_DEMO=1` tạo sẵn một cuộc thi mẫu đã đăng với 6 bài nộp giả lập. Đăng nhập bằng `organizer@example.test` rồi mở Organize.
+- Triển khai thử công khai: [render.yaml](render.yaml) bật `PUBLIC_DEMO=1`. Chế độ này hiện mã đăng nhập trên màn hình, ai cũng đăng nhập được bằng email bất kỳ, nên chỉ dùng dữ liệu giả.
+- Kiểm thử: `test/organizer.test.js` chạy toàn bộ luồng ở chế độ mô phỏng.
+
 ## Chạy trên máy
 
 Dùng Node.js 24.10 trở lên. Bản này đã được kiểm tra trên Windows với Node.js 26.14.0 và Chrome.
