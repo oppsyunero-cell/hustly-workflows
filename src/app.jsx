@@ -4,6 +4,7 @@ import * as D from '@radix-ui/react-dialog'
 import * as A from '@radix-ui/react-alert-dialog'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { applyRuleValue } from './stale.js'
 import {
   Compass,
   CalendarDays,
@@ -1406,8 +1407,9 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
   }
   function resolve(i, value) {
     edit({
-      ...draft,
-      ...(value !== null && { [conflicts[i].field]: value }),
+      ...(value === null
+        ? draft
+        : applyRuleValue(draft, conflicts[i].field, value)),
       conflicts: conflicts.filter((_, j) => i !== j),
     })
   }
