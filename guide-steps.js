@@ -1,6 +1,18 @@
 // In priority order. Only suggest an action if the active view offers it.
 export const nextSteps = [
   [
+    'Simulate approval',
+    'Your demo request is pending. Simulate the captain’s approval to see your roster.',
+  ],
+  [
+    'Request to join',
+    'Review the team and your preferences before sending the captain your request.',
+  ],
+  [
+    'Create this team',
+    'Review your team name and the preferences on your listing before creating it.',
+  ],
+  [
     'Submit project',
     'Your entry is registered. Open the project form to add or update your submission.',
   ],

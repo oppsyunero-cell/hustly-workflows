@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { OpenTeams, Preferences } from './Teaming.jsx'
 import { Guide, summary } from './Guide.jsx'
 import { createRoot } from 'react-dom/client'
 import * as D from '@radix-ui/react-dialog'
@@ -643,7 +644,22 @@ function CompetitionDetails({ e, d, act, go, busy }) {
   )
 }
 
-function Entry({ e, t, d, go, act, err, busy, panel, save }) {
+function Entry({
+  e,
+  t,
+  d,
+  go,
+  act,
+  err,
+  busy,
+  panel,
+  save,
+  chosen,
+  setChosen,
+  teamGuide,
+}) {
+  const [listed, setListed] = useState(false)
+  const start = (mode, tid) => teamGuide.current.start(mode, tid)
   const pending = d.pending.filter((r) => r.eid === e.id)
   const pool = d.pool.filter((v) => v.eid === e.id && v.size < e.max)
   const lead = t && t.owner === d.user.id
@@ -671,7 +687,15 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
           {size(e)} · You’ll be the captain. You can register once your team
           meets the size requirement.
         </p>
-        <form onSubmit={form((f) => Click('create', f)())}>
+        <form
+          onSubmit={form((f) => {
+            if (listed && !chosen) return start('list')
+            Click('create', {
+              ...f,
+              preferences: listed ? chosen.preferences : undefined,
+            })()
+          })}
+        >
           <label>
             Team name
             <input
@@ -683,16 +707,69 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
             />
           </label>
           <label className="flex gap-2 items-center">
-            <input type="checkbox" name="public" />
+            <input
+              type="checkbox"
+              name="public"
+              checked={listed}
+              data-guide={listed ? 'Public listing' : undefined}
+              onChange={(ev) => {
+                setListed(ev.target.checked)
+                if (ev.target.checked && !chosen) start('list')
+              }}
+            />
             List this team for join requests
           </label>
-          <p className="text-sm">
-            Only members you approve or people with your invite code can join.
-          </p>
-          <button disabled={busy} className="btn">
+          {listed ? (
+            <>
+              {chosen && <Preferences value={chosen.preferences} />}
+              <p className="text-sm">
+                These preferences appear on the public team listing. You approve
+                each request.
+              </p>
+              <button
+                type="button"
+                className="link"
+                onClick={() => start('list')}
+              >
+                {chosen ? 'Change preferences' : 'Set team preferences'}
+              </button>
+            </>
+          ) : (
+            <p className="text-sm">
+              Teaming up with friends? Leave this unchecked and share the invite
+              code privately.
+            </p>
+          )}
+          <button
+            disabled={busy || (listed && !chosen)}
+            data-guide="Create this team"
+            className="btn"
+          >
             Create team
           </button>
         </form>
+      </>
+    )
+  if (panel === 'join' && !t && chosen?.tid)
+    return (
+      <>
+        <button type="button" className="link" onClick={() => setChosen(null)}>
+          <ArrowLeft /> All teams
+        </button>
+        <D.Title>Review your request</D.Title>
+        <p>{e.title}</p>
+        {pool.some((item) => item.id === chosen.tid) ? (
+          <OpenTeams
+            {...{ pending, chosen, start, busy }}
+            pool={pool.filter((item) => item.id === chosen.tid)}
+            event={e}
+            act={Click}
+          />
+        ) : (
+          <p className="note mt-4">
+            This team is no longer open. Check All teams for other options.
+          </p>
+        )}
       </>
     )
   if (panel === 'join' && !t)
@@ -701,8 +778,8 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
         {back}
         <D.Title>Join a team</D.Title>
         <p>
-          Get the invite code from your captain, or request to join a listed
-          team. Your display name is visible to the team.
+          Already know your teammates? Enter the captain’s code here. To meet
+          new people, browse the open teams below.
         </p>
         <form onSubmit={form(join)}>
           <label>
@@ -720,36 +797,12 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
           </button>
         </form>
         <h3 className="mt-6">Teams looking for members</h3>
-        {pool.map((v) => (
-          <div className="row" key={v.id}>
-            <div>
-              <b>{v.name}</b>
-              <p>
-                {v.size} of {e.max} members
-              </p>
-            </div>
-            {pending.some((r) => r.id === v.id) ? (
-              <button className="link" onClick={Click('cancel', { tid: v.id })}>
-                Cancel request
-              </button>
-            ) : (
-              <button
-                className="link"
-                onClick={Click('request', { tid: v.id })}
-              >
-                Request to join
-              </button>
-            )}
-          </div>
-        ))}
-        {!pool.length && (
-          <div className="note mt-3">
-            No open teams yet.{' '}
-            <button className="link" onClick={() => go('create')}>
-              Start a team
-            </button>
-          </div>
-        )}
+        <OpenTeams
+          {...{ pool, pending, chosen, start, busy }}
+          event={e}
+          act={Click}
+          create={() => go('create')}
+        />
       </>
     )
   if (panel === 'submit' && t)
@@ -934,8 +987,11 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
                   </div>
                 )}
                 {t.requests.map((r) => (
-                  <div className="row" key={r.id}>
-                    <span>{r.name} wants to join</span>
+                  <div className="team-pending" key={r.id}>
+                    <div>
+                      <span>{r.name} wants to join</span>
+                      {r.preferences && <Preferences value={r.preferences} />}
+                    </div>
                     <button
                       className="link"
                       onClick={Click('accept', { uid: r.id })}
@@ -951,9 +1007,11 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
                   </div>
                 ))}
                 <p>
-                  {lead
-                    ? rosterHint || 'Review the roster before registering.'
-                    : 'Your captain will register the team.'}
+                  {t.sample
+                    ? 'You joined this simulated team. You can leave to try another match.'
+                    : lead
+                      ? rosterHint || 'Review the roster before registering.'
+                      : 'Your captain will register the team.'}
                 </p>
                 {lead && (
                   <Confirm
@@ -1003,8 +1061,23 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
           open(e) && (
             <>
               {pending.map((r) => (
-                <div key={r.id} className="note">
+                <div key={r.id} className="note team-pending">
                   Request pending · {r.name}{' '}
+                  {r.simulated && (
+                    <>
+                      <p>
+                        This fictional captain can approve your demo request.
+                      </p>
+                      <button
+                        className="link"
+                        disabled={!!busy}
+                        data-guide="Simulate approval"
+                        onClick={Click('simulateApproval', { tid: r.id })}
+                      >
+                        Simulate approval
+                      </button>
+                    </>
+                  )}
                   <button
                     className="link"
                     onClick={Click('cancel', { tid: r.id })}
@@ -2126,6 +2199,8 @@ function App() {
   const [chat, setChat] = useState([])
   const [shortlist, setShortlist] = useState(null)
   const guidePoint = useRef(null)
+  const teamGuide = useRef(null)
+  const [chosen, setChosen] = useState(null)
   useEffect(() => {
     setChat([])
     setShortlist(null)
@@ -2200,6 +2275,7 @@ function App() {
     go('details')
   }
   function go(target, auth = false) {
+    if (target !== 'join' && target !== 'create') setChosen(null)
     error('')
     if (auth && !user) {
       resume({ target })
@@ -2241,6 +2317,14 @@ function App() {
   function openPick(item, from) {
     guidePoint.current = { id: item.id, from }
     show(item)
+  }
+  function chooseTeam(team, preferences, from) {
+    const target = team ? 'join' : 'create'
+    const id = team?.eid || eid
+    guidePoint.current = { id, from, panel: target }
+    setChosen({ tid: team?.id, preferences })
+    event(id)
+    go(target, true)
   }
   async function act(data, next = panel) {
     wait(data.op)
@@ -2342,7 +2426,11 @@ function App() {
         openPick,
         showPicks,
         guidePoint,
+        teamGuide,
+        chosen,
+        chooseTeam,
       }}
+      data={d}
       shortlist={picks || null}
       ai={d.ai}
       event={entry ? e : null}
@@ -2627,7 +2715,17 @@ function App() {
                 e={e}
                 t={team(e)}
                 d={d}
-                {...{ go, act, err, busy, panel, save }}
+                {...{
+                  go,
+                  act,
+                  err,
+                  busy,
+                  panel,
+                  save,
+                  chosen,
+                  setChosen,
+                  teamGuide,
+                }}
               />
             )}
             {panel === 'filters' && (

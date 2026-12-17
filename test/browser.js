@@ -8,6 +8,7 @@ const server = spawn(process.execPath, ['server.js'], {
     ...process.env,
     NODE_ENV: 'test',
     AI_MODE: 'simulated',
+    SEED_DEMO: '1',
     PORT: '4421',
     DB_PATH: ':memory:',
     SMTP_HOST: '',
@@ -114,7 +115,9 @@ try {
   await click(a, 'Create team')
   await auth(a, { email: 'captain@example.test' })
   await a.getByLabel('Team name').fill('Example team')
-  await a.getByRole('checkbox').check()
+  // Inviting a friend privately never starts the matching interview.
+  assert.equal(await a.getByRole('checkbox').isChecked(), false)
+  assert.equal(await a.locator('.team-options').count(), 0)
   await click(a, 'Create team')
   await a.getByText(/Invite code/).waitFor()
   const code = await a.locator('.note b').innerText()
@@ -183,6 +186,7 @@ try {
   await click(b, 'View competition')
   await click(b, 'Join a team')
   await auth(b, { phone: '0912345678' })
+  assert.equal(await b.locator('.team-options').count(), 0)
   await b.getByLabel('Invite code').fill(code)
   await click(b, 'Join with code')
   await b.getByText('Your captain will register the team.').waitFor()
@@ -246,6 +250,55 @@ try {
   await click(b, 'Ask Hustly')
   assert.equal(await b.locator('.guide-turn').count(), 0)
   await b.getByRole('button', { name: 'Get started' }).waitFor()
+  const seeker = await setup(390)
+  const log = seeker.getByRole('log')
+  const ask = async (message) => {
+    const input = seeker.getByLabel('Message Hustly')
+    await input.fill(message)
+    await input.press('Enter')
+  }
+  await click(seeker, 'Ask Hustly')
+  await click(seeker, 'How do I join a team?')
+  await click(log, 'Team up with friends')
+  await log.getByText(/share the invite code privately/).waitFor()
+  assert.equal(await log.locator('.team-options').count(), 0)
+  await ask('I need teammates for GreenTech Hackathon')
+  await click(log, 'Design')
+  await ask('Saturday mornings')
+  await click(log, 'Beginner-friendly')
+  assert.equal(await log.locator('.team-choices .guide-choice').count(), 3)
+  assert.equal(
+    await log.locator('.guide-choice strong').first().innerText(),
+    'Canopy Lab',
+  )
+  await click(log, 'Review Canopy Lab')
+  await auth(seeker, { email: 'matcher@example.test' })
+  await seeker
+    .locator('[data-guide="Request to join"].guide-highlight')
+    .waitFor()
+  await seeker.getByText(/Mai Tran .Coding./).waitFor()
+  await click(seeker, 'Request to join')
+  await click(seeker, 'Simulate approval')
+  await seeker.getByText('Canopy Lab · 3/5').waitFor()
+  await click(seeker, 'Leave team')
+  await click(seeker.getByRole('alertdialog'), 'Leave team')
+  await click(seeker, 'Join a team')
+  await seeker.getByRole('button', { name: 'Check fit' }).first().click()
+  await log.getByText(/like to contribute/).waitFor()
+  await click(log, 'I already know my teammates')
+  assert.equal(await log.locator('.team-options').count(), 0)
+  await seeker.keyboard.press('Escape')
+  await click(seeker, 'Close')
+  await click(seeker, 'View competition')
+  await click(seeker, 'Create team')
+  await seeker.getByLabel('Team name').fill('Design circle')
+  await seeker.getByRole('checkbox').check()
+  await click(log, 'Research')
+  await click(log, 'Weekends')
+  await click(log, 'Design')
+  await click(log, 'Use these preferences')
+  await click(seeker, 'Create team')
+  await seeker.getByText(/Invite code/).waitFor()
   assert.deepEqual(errors, [])
   console.log(
     'PASS desktop + mobile: OTP, resume, invite, roster, registration, project, preferences, filters, bookmarks, guide chat and pointing, isolation, logout',
