@@ -58,6 +58,7 @@ db.exec(`
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS config(epoch INTEGER);
 CREATE TABLE IF NOT EXISTS guide_usage(day TEXT PRIMARY KEY,calls INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_usage(day TEXT PRIMARY KEY,calls INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name TEXT,tags TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
 CREATE TABLE IF NOT EXISTS saved(uid INTEGER REFERENCES users,eid TEXT,PRIMARY KEY(uid,eid));
@@ -186,6 +187,30 @@ function rate(k, n, ms) {
     times = (limits.get(k) || []).filter((t) => t > now - ms)
   check(times.length < n, 'Too many attempts. Please wait and try again.', 429)
   limits.set(k, [...times, now])
+}
+const aiLimit = /^\d+$/.test(env.AI_DAILY_LIMIT) ? Number(env.AI_DAILY_LIMIT) : 300
+const aiLimitMessage = "Today's AI demo limit is reached; try again tomorrow"
+let aiInFlight = 0
+async function liveOrganizer(system, content, schema, effort) {
+  const day = ai.today()
+  check(aiLimit > 0, aiLimitMessage, 429)
+  if (aiInFlight >= 3) {
+    check((get('SELECT calls FROM ai_usage WHERE day=?', day)?.calls || 0) < aiLimit, aiLimitMessage, 429)
+    check(false, 'AI is busy, try again in a moment', 429)
+  }
+  // Reserve one attempt atomically, including failures. SDK retries would bypass this counter.
+  const reserved = run(
+    `INSERT INTO ai_usage VALUES(?,1)
+     ON CONFLICT(day) DO UPDATE SET calls=calls+1 WHERE calls<?`,
+    day, aiLimit,
+  )
+  check(reserved.changes, aiLimitMessage, 429)
+  aiInFlight++
+  try {
+    return await ai.call(system, content, schema, effort, undefined, { maxRetries: 0 })
+  } finally {
+    aiInFlight--
+  }
 }
 const guideLimit = /^\d+$/.test(env.GUIDE_DAILY_LIMIT) ? Number(env.GUIDE_DAILY_LIMIT) : 2000
 let guideInFlight = 0
@@ -670,7 +695,7 @@ async function assist(u, b) {
       20000,
       'Paste a brief of 40 to 20,000 characters.',
     )
-    const d = await ai.draft(brief, kinds, now)
+    const d = await ai.draft(brief, kinds, now, liveOrganizer)
     run(
       'INSERT INTO listings(owner,brief,draft,updated) VALUES(?,?,?,?)',
       u.id,
@@ -687,10 +712,10 @@ async function assist(u, b) {
     if (b.op === 'reconcile') {
       const rules = officialRules(b.rules)
       check(rules, 'Paste the official rules to compare.')
-      d = { ...current, rules, conflicts: await ai.reconcile(current, rules) }
+      d = { ...current, rules, conflicts: await ai.reconcile(current, rules, liveOrganizer) }
     } else {
       const note = str(b.note, 1, 1000, 'Write an instruction of up to 1,000 characters.')
-      d = await ai.revise(current, note, l.brief, kinds, now)
+      d = await ai.revise(current, note, l.brief, kinds, now, liveOrganizer)
     }
     transaction(() => {
       const fresh = mine(u.id, b.lid)
@@ -710,7 +735,7 @@ async function assist(u, b) {
     rate('ask' + u.id, 20, 3600000)
     const lid = +e.id.slice(1)
     const { draft } = get('SELECT draft FROM listings WHERE id=?', lid)
-    const r = await ai.ask(JSON.parse(draft), q)
+    const r = await ai.ask(JSON.parse(draft), q, liveOrganizer)
     const found = r.found && get('SELECT draft FROM listings WHERE id=?', lid).draft === draft
     run(
       'INSERT INTO questions(eid,uid,q,a,by,source_field,quote,escalated,at) VALUES(?,?,?,?,?,?,?,?,?)',
@@ -738,7 +763,7 @@ async function assist(u, b) {
   }))
   check(list.length, 'There are no submissions to screen yet.')
   const draft = JSON.parse(l.draft)
-  const reviews = await ai.screen(draft, list)
+  const reviews = await ai.screen(draft, list, liveOrganizer)
   transaction(() => {
     check(
       rubric(JSON.parse(mine(u.id, l.id).draft)) === rubric(draft),
@@ -898,6 +923,7 @@ async function api(req, res) {
   check(u, 'Please sign in to continue.', 401)
   if (['draft', 'revise', 'reconcile', 'ask', 'screen'].includes(b.op)) {
     rate('ai' + u.id, 60, 3600000)
+    rate('ai:ip:' + ip, 30, 3600000)
     await assist(u, b)
     return snapshot(user())
   }

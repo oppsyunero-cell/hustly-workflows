@@ -475,6 +475,76 @@ function anthropicReply(res, text, stop_reason = 'end_turn') {
   res.end(JSON.stringify({ stop_reason, content: [{ type: 'text', text }] }))
 }
 
+const dailyLimitMessage = "Today's AI demo limit is reached; try again tomorrow"
+
+test('Organizer charges each screening chunk to one daily budget across operations and accounts', async (t) => {
+  const sizes = []
+  const { api, account } = await guideMock(t, 4390, (body, res) => {
+    sizes.push(body.messages[0].content.match(/<entry tid=/g)?.length || 0)
+    anthropicReply(res, '{"entries":[]}')
+  }, { AI_DAILY_LIMIT: '2' })
+  const { cookie, listings: [{ id: lid, eid, draft }] } = await account('organizer@example.test')
+  await api({ op: 'draft', brief: 'too short' }, cookie, 400)
+  await api({ op: 'listing', lid, draft: { ...draft, min: 1 } }, cookie)
+  // Seven solo submissions plus the six seeded entries require two provider calls.
+  for (let i = 0; i < 7; i++) {
+    const student = await account(`solo${i}@example.test`)
+    await api({ op: 'solo', eid }, student.cookie)
+    await api({ op: 'submit', eid, link: 'https://example.test', pitch: 'A student project to review.' }, student.cookie)
+  }
+  const result = await api({ op: 'screen', lid }, cookie)
+  assert.equal(result.listings[0].entries.length, 13)
+  assert.deepEqual(sizes, [12, 1])
+  const other = await account('other@example.test')
+  for (const body of [
+    { op: 'ask', eid, q: 'Who can enter?' }, { op: 'draft', brief },
+    { op: 'revise', lid, note: 'Review dates' }, { op: 'reconcile', lid, rules: 'No teams.' },
+    { op: 'screen', lid },
+  ]) {
+    const response = await api(body, body.op === 'ask' ? other.cookie : cookie, 429)
+    assert.equal(response.error, dailyLimitMessage)
+  }
+  assert.equal(sizes.length, 2)
+})
+
+test('Organizer limits concurrent calls, releases slots and charges failures without retries', { timeout: 10000 }, async (t) => {
+  const waiting = []
+  const { promise: full, resolve } = Promise.withResolvers()
+  let calls = 0
+  const { api, account } = await guideMock(t, 4391, (_, res) => {
+    if (++calls > 3) return anthropicReply(res, '{"entries":[]}')
+    waiting.push(res)
+    if (waiting.length === 3) resolve()
+  }, { AI_DAILY_LIMIT: '4' })
+  const { cookie, listings: [{ id: lid }] } = await account('organizer@example.test')
+  const screen = (status) => api({ op: 'screen', lid }, cookie, status)
+  const pending = Promise.all([screen(502), screen(502), screen(502)])
+  try {
+    await full
+    assert.equal((await screen(429)).error, 'AI is busy, try again in a moment')
+  } finally {
+    for (const res of waiting) res.writeHead(500).end('{}')
+    await pending
+  }
+  await screen(200)
+  assert.equal((await screen(429)).error, dailyLimitMessage)
+  assert.equal(calls, 4)
+})
+
+test('Organizer hourly IP limit survives account changes and uses the trusted proxy address', async (t) => {
+  const { api, account } = await guideMock(t, 4392, (_, res) => {
+    anthropicReply(res, '{"answer":"","found":false,"source_field":"","quote":""}')
+  }, { TRUST_PROXY: '1', AI_DAILY_LIMIT: '100' })
+  const { cookie, listings: [{ eid }] } = await account('organizer@example.test')
+  const second = await account('second@example.test')
+  const ask = (session, ip, status) => api({ op: 'ask', eid, q: 'Who can enter?' }, session, status,
+    { 'x-forwarded-for': '198.51.100.7, ' + ip })
+  for (let i = 0; i < 30; i++) await ask(i < 15 ? cookie : second.cookie, '192.0.2.1', 200)
+  const third = await account('third@example.test')
+  await ask(third.cookie, '192.0.2.1', 429)
+  await ask(third.cookie, '192.0.2.2', 200)
+})
+
 for (const live of [false, true]) {
   const mode = live ? 'mock OpenAI' : 'simulation'
   const setup = async (t, contexts) => {
