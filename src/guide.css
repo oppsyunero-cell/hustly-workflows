@@ -545,3 +545,109 @@
     }
   }
 }
+
+@layer components {
+  .recruit-results {
+    font-size: 13px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+  .recruit-criteria,
+  .recruit-identity,
+  .recruit-sent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .recruit-criteria {
+    color: #486054;
+    font-size: 12px;
+  }
+  .recruit-criteria button,
+  .recruit-identity button {
+    margin-left: auto;
+    flex-shrink: 0;
+    min-height: 32px;
+  }
+  .recruit-person {
+    border: 1px solid #d6e5dd;
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+  .recruit-initial {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    font-weight: 700;
+    border-radius: 50%;
+    color: #094632;
+    background: #cef4dd;
+  }
+  .recruit-person:nth-child(3n) .recruit-initial {
+    background: #ffe3ba;
+    color: #713b00;
+  }
+  .recruit-person:nth-child(3n + 1) .recruit-initial {
+    background: #e3e5ff;
+    color: #343787;
+  }
+  .recruit-person[data-selected] {
+    border-color: #00704c;
+    box-shadow: 0 0 0 2px #dcf6cc;
+  }
+  .recruit-identity strong {
+    font-size: 14px;
+    min-width: 0;
+  }
+  .recruit-identity small {
+    margin-left: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #55695e;
+  }
+  .recruit-identity button {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 20px;
+    color: white;
+    background: #006b49;
+    font-weight: 600;
+  }
+  .recruit-identity button:hover {
+    background: #084c35;
+  }
+  .recruit-fit {
+    display: flex;
+    flex-wrap: wrap;
+    color: #51655b;
+    font-size: 12px;
+    gap: 2px 7px;
+    margin: 7px 0 3px;
+  }
+  .recruit-fit span + span::before {
+    content: '·';
+    color: #6a8576;
+    margin-right: 6px;
+  }
+  .recruit-fit .matches {
+    color: #00704c;
+    font-weight: 650;
+  }
+  .recruit-person p {
+    color: #384b42;
+  }
+  .recruit-sent {
+    border-radius: 12px;
+    padding: 12px;
+    color: #09563d;
+    background: #e7f8ee;
+  }
+  .recruit-results .guide-show {
+    justify-self: start;
+    margin-top: 4px;
+  }
+}

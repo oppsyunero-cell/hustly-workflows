@@ -1,4 +1,11 @@
 import { nextSteps } from '../guide-steps.js'
+import { Recruiting } from './Recruiting.jsx'
+import {
+  recruitReply,
+  advanceRecruit,
+  recruitable,
+  shortlistReply,
+} from '../recruiting-guide.js'
 import { TeamConversation } from './Teaming.jsx'
 import { advancePairing, startPairing } from '../teaming.js'
 import {
@@ -51,7 +58,10 @@ const submit = [Send, 'How do I submit a project?']
 const deadline = [CalendarDays, 'When does registration close?']
 const publish = [FileCheck, 'How do I publish my listing?']
 const register = [ClipboardList, 'How do I register?']
-function suggestions(page, panel, event, listingStatus) {
+function suggestions(page, panel, event, listingStatus, canRecruit) {
+  const recruit = [UsersRound, 'Find members for my team']
+  if (canRecruit && panel === 'details')
+    return [recruit, [UsersRound, 'How do I invite friends?'], register]
   if (event?.external) return [register, deadline]
   if (panel === 'details')
     return [
@@ -69,7 +79,7 @@ function suggestions(page, panel, event, listingStatus) {
     return [submit, [CalendarDays, 'Where are my receipts?']]
   if (panel === 'join' || panel === 'create' || page === 'My teams')
     return [
-      findTeam,
+      canRecruit ? recruit : findTeam,
       [UsersRound, 'Where is the invite code?'],
       [ClipboardList, 'How do I register a team?'],
     ]
@@ -84,7 +94,7 @@ function suggestions(page, panel, event, listingStatus) {
       : [host, publish]
   }
   if (page === 'Saved') return [[Bookmark, 'Does saving register me?'], join]
-  return [solo, join, host]
+  return [solo, canRecruit ? recruit : join, host]
 }
 
 // Resolve keys against the active surface only. No model text becomes a selector.
@@ -97,8 +107,11 @@ function targets(root) {
     if (available.has(key) || !node.getClientRects().length) continue
     const control = node.querySelector('select') || node
     if (control.closest(':disabled, [aria-disabled="true" i], [inert]')) {
-      disabled.set(key, node.dataset.guideReason ||
-        `${key} is temporarily unavailable. Wait for the current action to finish and try again.`)
+      disabled.set(
+        key,
+        node.dataset.guideReason ||
+          `${key} is temporarily unavailable. Wait for the current action to finish and try again.`,
+      )
     } else {
       disabled.delete(key)
       available.set(key, node)
@@ -109,8 +122,13 @@ function targets(root) {
 
 function disabledReason(disabled, message) {
   for (const [key, reason] of disabled) {
-    if (key === 'Register team' && /\b(register|apply|sign up|registration (is )?disabled)\b/i.test(message)) return reason
-    if (key === 'Screen with AI' && /screen|review submissions/i.test(message)) return reason
+    if (
+      key === 'Register team' &&
+      /\b(register|apply|sign up|registration (is )?disabled)\b/i.test(message)
+    )
+      return reason
+    if (key === 'Screen with AI' && /screen|review submissions/i.test(message))
+      return reason
     if (message.toLowerCase().includes(key.toLowerCase())) return reason
   }
 }
@@ -194,12 +212,12 @@ export function summary(event) {
     : sentence
 }
 
-function Choices({ items, art, select, compare, more }) {
+function Choices({ items, art, select, compare, more, annotations }) {
   if (!items.length) return <p>These listings are no longer available.</p>
   if (!select) return <p>{items.map((item) => item.title).join(' · ')}</p>
   return (
     <div className="guide-choices">
-      {items.map((item) => (
+      {items.map((item, index) => (
         <button
           key={item.id}
           type="button"
@@ -212,6 +230,7 @@ function Choices({ items, art, select, compare, more }) {
           <img alt="" src={art(item)} />
           <span>
             <strong>{item.title}</strong>
+            {annotations?.[index] && <small>{annotations[index]}</small>}
             <span>{summary(item)}</span>
             <small>
               {item.location} ·{' '}
@@ -270,6 +289,8 @@ export function Guide({
   teamGuide,
   chosen,
   chooseTeam,
+  busy,
+  onInvite,
   data,
   shortlist,
   api,
@@ -295,7 +316,8 @@ export function Guide({
   const view = [page, panel, event?.id, lid].join('/')
   const latest = chat.at(-1)
   const pairing = latest?.view === view ? latest.pairing : null
-  function start(mode, tid, selected = event) {
+  const canRecruit = !!recruitable(data, event?.id).length
+  function start(mode, tid, selected = event, resetNeeds = false) {
     request.current?.abort()
     request.current = null
     setPending('')
@@ -304,11 +326,24 @@ export function Guide({
     setChat([
       ...chat,
       {
-        question:
-          mode === 'list'
-            ? 'List my team for join requests'
-            : 'Find new teammates',
-        ...startPairing(selected, mode, tid),
+        question: {
+          list: 'List my team for join requests',
+          find: 'Find new teammates',
+          discover: 'Get invitations from captains',
+          recruit: resetNeeds
+            ? 'Edit my team’s needs'
+            : 'Find members for my team',
+        }[mode],
+        ...(mode === 'recruit'
+          ? recruitReply(
+              '',
+              data,
+              selected?.id,
+              tid,
+              targets(root.current).available,
+              resetNeeds,
+            )
+          : startPairing(selected, mode, tid)),
         view,
         privateTurn: true,
       },
@@ -398,12 +433,19 @@ export function Guide({
     const box = log.current
     const choices = box.querySelector('.guide-turn:last-child .guide-choices')
     // Fit the action row too. For an unusually tall result, start at its first card.
-    if (choices && choices.offsetHeight + 20 > box.clientHeight) {
+    const answer = choices?.previousElementSibling
+    if (
+      answer &&
+      choices.offsetHeight + answer.offsetHeight + 36 > box.clientHeight
+    ) {
       box.scrollTop +=
-        choices.getBoundingClientRect().top -
+        answer.getBoundingClientRect().top -
         box.getBoundingClientRect().top -
         10
     } else box.scrollTop = box.scrollHeight
+    choices
+      ?.querySelector('[data-selected]')
+      ?.scrollIntoView({ block: 'nearest' })
   }, [open, chat, pending, error, followUp])
 
   function reset() {
@@ -415,17 +457,55 @@ export function Guide({
     setError('')
     input.current.focus()
   }
-  async function ask(text) {
+  async function invite(candidate) {
+    if (busy || !pairing?.matches.includes(candidate)) return
+    setError('')
+    const snapshot = await onInvite({
+      tid: pairing.tid,
+      eid: pairing.eid,
+      candidate,
+    })
+    if (!snapshot)
+      setError(
+        'The invitation couldn’t be sent. Review the roster and try again.',
+      )
+  }
+
+  async function ask(text, displayText) {
     const message = text.trim()
     if (!message || pending) return
     setError('')
     setDraft('')
     input.current.focus()
     const { available, disabled } = targets(root.current)
+    if (pairing?.mode === 'recruit') {
+      const reply =
+        pairing.stage === 'ready'
+          ? shortlistReply(pairing, message, data, available)
+          : advanceRecruit(pairing, message, data, available)
+      if (reply) {
+        setChat([
+          ...chat,
+          {
+            question: displayText || message,
+            ...reply,
+            view,
+            privateTurn: true,
+          },
+        ])
+        return
+      }
+    }
     if (pairing && pairing.stage !== 'ready') {
       const selected = events.find((item) => item.id === pairing.eid)
-      const reply = advancePairing(pairing, message, selected, available)
-      setChat([...chat, { question: message, ...reply, view, privateTurn: true }])
+      const next = advancePairing(pairing, message, selected, available)
+      const reply = next.recruit
+        ? recruitReply(message, data, next.eid, undefined, available)
+        : next
+      setChat([
+        ...chat,
+        { question: message, ...reply, view, privateTurn: true },
+      ])
       return
     }
     const reason = disabledReason(disabled, message)
@@ -454,12 +534,30 @@ export function Guide({
         controller.signal,
       )
       if (request.current !== controller) return
-      const blocked = targets(root.current).disabled.get(result.target)
+      const captainContext =
+        canRecruit &&
+        event &&
+        result.pairing?.mode === 'find' &&
+        /\b(?:need|looking for|find|want) (?:a |new |more )*teammates?\b/i.test(
+          message,
+        )
+      const turn =
+        result.recruit || captainContext
+          ? recruitReply(
+              message,
+              data,
+              result.eid || event?.id,
+              undefined,
+              available,
+            )
+          : result
+      const blocked = targets(root.current).disabled.get(turn.target)
       setChat([
         ...chat,
         {
-          question: message, view,
-          ...(blocked ? { answer: blocked } : result),
+          question: message,
+          view,
+          ...(blocked ? { answer: blocked } : turn),
           privateTurn: result.privateTurn || /\b[a-f0-9]{12}\b/i.test(message),
         },
       ])
@@ -482,7 +580,10 @@ export function Guide({
     const { available, disabled } = targets(root.current)
     const node = available.get(key)
     if (!node) {
-      setError(disabled.get(key) || 'That control is no longer here. Ask again about this page.')
+      setError(
+        disabled.get(key) ||
+          'That control is no longer here. Ask again about this page.',
+      )
       return
     }
     setOpen(false)
@@ -564,13 +665,16 @@ export function Guide({
                   view: context,
                   search: results,
                   hasMore,
+                  annotations,
                 },
                 i,
               ) => (
                 <div className="guide-turn" key={i}>
                   <div className="guide-question">{question}</div>
                   <div className="guide-answer">
-                    {simulated && ai !== 'simulated' && <strong>Simulated AI · </strong>}
+                    {simulated && ai !== 'simulated' && (
+                      <strong>Simulated AI · </strong>
+                    )}
                     {answer}
                   </div>
                   {results?.picks.length > 0 && (
@@ -578,6 +682,7 @@ export function Guide({
                       items={results.picks
                         .map((id) => events.find((e) => e.id === id))
                         .filter(Boolean)}
+                      annotations={annotations}
                       art={art}
                       select={browsing ? select : null}
                       compare={
@@ -596,28 +701,64 @@ export function Guide({
                       }
                     />
                   )}
-                  {pairing && i === chat.length - 1 && !pending && (
-                    <TeamConversation
-                      state={pairing}
-                      data={data}
-                      ask={ask}
-                      restart={() =>
-                        start(
-                          pairing.mode,
-                          pairing.tid,
-                          events.find((e) => e.id === pairing.eid),
-                        )
-                      }
-                      choose={(team, prefs, e) => {
-                        setOpen(false)
-                        chooseTeam(
-                          team,
-                          prefs,
-                          e.currentTarget.getBoundingClientRect(),
-                        )
-                      }}
-                    />
-                  )}
+                  {pairing?.mode === 'recruit' &&
+                    i === chat.length - 1 &&
+                    !pending && (
+                      <Recruiting
+                        state={pairing}
+                        data={data}
+                        ask={ask}
+                        busy={busy}
+                        invite={invite}
+                        restart={() =>
+                          start(
+                            'recruit',
+                            pairing.tid,
+                            events.find((e) => e.id === pairing.eid),
+                            true,
+                          )
+                        }
+                        manage={(item, e) => {
+                          if (panel === 'details' && event?.id === item.id) {
+                            const key = [
+                              'Simulate acceptance',
+                              'Cancel invitation',
+                            ].find((k) =>
+                              targets(root.current).available.has(k),
+                            )
+                            if (key) return pointTo(e, key)
+                          }
+                          select(item, e.currentTarget.getBoundingClientRect())
+                        }}
+                      />
+                    )}
+                  {pairing &&
+                    pairing.mode !== 'recruit' &&
+                    i === chat.length - 1 &&
+                    !pending && (
+                      <TeamConversation
+                        state={pairing}
+                        data={data}
+                        ask={ask}
+                        restart={() =>
+                          start(
+                            pairing.mode,
+                            pairing.tid,
+                            events.find((e) => e.id === pairing.eid),
+                          )
+                        }
+                        choose={(team, prefs, e) => {
+                          setOpen(false)
+                          chooseTeam(
+                            team,
+                            prefs,
+                            e.currentTarget.getBoundingClientRect(),
+                            pairing.mode,
+                            pairing.eid,
+                          )
+                        }}
+                      />
+                    )}
                   {!pairing &&
                     target &&
                     i === chat.length - 1 &&
@@ -656,19 +797,19 @@ export function Guide({
                   step.
                 </p>
                 <div className="guide-suggestions">
-                  {suggestions(page, panel, event, listingStatus).map(
-                    ([Icon, text]) => (
-                      <button
-                        type="button"
-                        key={text}
-                        onClick={() => ask(text)}
-                      >
-                        <Icon />
-                        {text}
-                        <ArrowUpRight />
-                      </button>
-                    ),
-                  )}
+                  {suggestions(
+                    page,
+                    panel,
+                    event,
+                    listingStatus,
+                    canRecruit,
+                  ).map(([Icon, text]) => (
+                    <button type="button" key={text} onClick={() => ask(text)}>
+                      <Icon />
+                      {text}
+                      <ArrowUpRight />
+                    </button>
+                  ))}
                 </div>
               </div>
             )}

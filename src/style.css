@@ -1,7 +1,9 @@
 @import 'tailwindcss' source(none);
 @import './guide.css';
+@import './invitations.css';
 @source "./app.jsx";
 @source "./Teaming.jsx";
+@source "./Invitations.jsx";
 @font-face {
   font-family: Inter;
   src: url(/inter-vi.woff2);

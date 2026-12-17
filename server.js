@@ -11,6 +11,7 @@ import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
 
 import { catalog } from './events.js'
+import { recruiting } from './recruiting.js'
 import { chat } from './guide.js'
 import { demoTeams, demoByKey } from './demo-teams.js'
 import { roles, schedules, expectations } from './teaming.js'
@@ -64,6 +65,18 @@ CREATE TABLE IF NOT EXISTS saved(uid INTEGER REFERENCES users,eid TEXT,PRIMARY K
 CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY,eid TEXT,name TEXT,owner INTEGER REFERENCES users,code TEXT UNIQUE,public INTEGER,registered INTEGER,entry TEXT,submitted INTEGER, UNIQUE(eid,id));
 CREATE TABLE IF NOT EXISTS roster(uid INTEGER REFERENCES users,eid TEXT,tid INTEGER,PRIMARY KEY(uid,eid),FOREIGN KEY(eid,tid) REFERENCES teams(eid,id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS requests(uid INTEGER REFERENCES users,tid INTEGER REFERENCES teams ON DELETE CASCADE,PRIMARY KEY(uid,tid));
+CREATE TABLE IF NOT EXISTS discoverable(
+  eid TEXT,uid INTEGER REFERENCES users,id TEXT UNIQUE,preferences TEXT,expires INTEGER,
+  PRIMARY KEY(eid,uid)
+);
+CREATE TABLE IF NOT EXISTS invitations(
+  eid TEXT,tid INTEGER,candidate TEXT,uid INTEGER,declined INTEGER DEFAULT 0,expires INTEGER,
+  demo_uid INTEGER REFERENCES users ON DELETE CASCADE,
+  PRIMARY KEY(tid,candidate),
+  FOREIGN KEY(eid,uid) REFERENCES discoverable(eid,uid) ON DELETE CASCADE,
+  FOREIGN KEY(eid,tid) REFERENCES teams(eid,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS invited_user ON invitations(uid,eid);
 CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,brief TEXT,draft TEXT,published INTEGER,updated INTEGER,screened INTEGER);
 CREATE TABLE IF NOT EXISTS reviews(tid INTEGER PRIMARY KEY REFERENCES teams ON DELETE CASCADE,json TEXT,override INTEGER);
 CREATE TABLE IF NOT EXISTS questions(id INTEGER PRIMARY KEY,eid TEXT,uid INTEGER REFERENCES users,q TEXT,a TEXT,by TEXT,escalated INTEGER,at INTEGER);
@@ -215,6 +228,7 @@ setInterval(() => {
   for (const [k, t] of limits)
     if (t.at(-1) < Date.now() - 3600000) limits.delete(k)
   run('DELETE FROM sessions WHERE expires<?', Date.now())
+  recruitingService.expire()
 }, 60000).unref()
 const roster = (id) =>
   all(
@@ -227,6 +241,10 @@ const own = (uid, eid) =>
     uid,
     eid,
   )
+const recruitingService = recruiting({
+  run, get, all, check, checkedPreferences, simulateTeams, roster,
+})
+recruitingService.expire()
 function listing(l) {
   const d = JSON.parse(l.draft),
     eid = 'L' + l.id
@@ -251,7 +269,9 @@ function listing(l) {
         link: t.entry,
         pitch: t.pitch,
         submitted: t.submitted,
-        sample: !!t.sample,
+        sample: !!t.sample || !!get(
+          'SELECT 1 FROM invitations WHERE tid=? AND demo_uid IS NOT NULL', t.id,
+        ),
         review:
           r || t.override != null
             ? {
@@ -283,7 +303,7 @@ function listedTeam({fixture, preferences, ...team}) {
     people: [{ name: 'Captain', role }] }}
 }
 function snapshot(u) {
-  const uid = u?.id || 0
+  const uid = u?.id || 0, events = allEvents()
   const teams = all(
     'SELECT t.* FROM teams t JOIN roster r ON t.id=r.tid WHERE r.uid=?',
     uid,
@@ -308,7 +328,8 @@ function snapshot(u) {
     uid,
   ).map(({fixture,...r}) => ({...r, simulated: simulateTeams && demoByKey.has(fixture)}))
   return {
-    events: allEvents(),
+    events,
+    ...recruitingService.snapshot(uid, teams, events),
     ai: ai.live ? 'live' : 'simulated',
     aiProvider: ai.provider,
     listings: all(
@@ -368,6 +389,7 @@ function mutate(u, b) {
     return
   }
   check(!e.external, 'Applications are handled by the organizer.')
+  if (b.op === 'discover') return recruitingService.discover(uid, e, t, b)
   if (b.op === 'submit') {
     check(
       t?.owner === uid && t.registered,
@@ -421,9 +443,14 @@ function mutate(u, b) {
     check(roster(team.id).length < e.max, 'This team is full.')
     run('INSERT INTO roster VALUES(?,?,?)', id, eid, team.id)
     clear(id)
-    if (roster(team.id).length === e.max)
+    recruitingService.hide(id, eid)
+    if (roster(team.id).length === e.max) {
       run('DELETE FROM requests WHERE tid=?', team.id)
+      recruitingService.clear(team.id)
+    }
   }
+  if (b.op === 'acceptInvite' || b.op === 'declineInvite')
+    return recruitingService.respond(uid, b, add)
   if (b.op === 'create' || b.op === 'solo') {
     const solo = b.op === 'solo',
       name = solo ? u.name : String(b.name || '').trim()
@@ -475,6 +502,7 @@ function mutate(u, b) {
       !t && team && (!team.fixture || simulateTeams) && roster(team.id).length < e.max,
       'This team is no longer available.',
     )
+    check(!recruitingService.incoming(uid, eid, team.id), 'You already have an invitation to this team. Check My teams.')
     run('INSERT OR IGNORE INTO requests(uid,tid,preferences) VALUES(?,?,?)', uid, team.id, checkedPreferences(b.preferences))
     return
   }
@@ -497,6 +525,8 @@ function mutate(u, b) {
     return
   }
   check(t.owner === uid, 'Only the captain can do that.', 403)
+  if (['invite', 'cancelInvite', 'simulateInvite', 'removeDemoMember'].includes(b.op))
+    return recruitingService.manage(t, e, b, add)
   if (b.op === 'accept' || b.op === 'decline') {
     check(
       get('SELECT * FROM requests WHERE tid=? AND uid=?', t.id, b.uid),
@@ -518,6 +548,7 @@ function mutate(u, b) {
   )
   run('UPDATE teams SET registered=? WHERE id=?', now, t.id)
   run('DELETE FROM requests WHERE tid=?', t.id)
+  recruitingService.clear(t.id)
 }
 function transaction(write) {
   db.exec('BEGIN IMMEDIATE')
