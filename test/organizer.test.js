@@ -555,7 +555,7 @@ for (const live of [false, true]) {
       const match = context.competitions[0]
       const text = JSON.stringify({
         answer: match ? 'Open ' + match.title + ' and join a team.' : 'No match.',
-        target: '', picks: match ? [match.id] : [],
+        target: '', picks: match ? [match.id] : [], teamIntent: 'none',
       })
       res.end(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }))
     }, { OPENAI_API_KEY: 'local-test' })
@@ -569,6 +569,8 @@ for (const live of [false, true]) {
     const result = await ask('Is there a competition for students building startups? How do I join?')
     assert.match(result.answer, /Student Startup Sprint 2027/)
     assert.match(result.answer, /join|register|create a team/i)
+    assert.equal(result.search?.picks[0], sprint.id)
+    assert.equal((await ask('How do I join a team for this competition?')).pairing?.stage, 'intent')
     if (live) {
       const [first] = contexts[0].competitions
       assert.equal(first.id, sprint.id)

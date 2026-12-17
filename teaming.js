@@ -70,7 +70,7 @@ function teamIntent(text) {
   if (looking || noInvite || noFriends || (noTeam && !/solo|events|competitions/.test(q))) return 'find'
   if (/invite code|join (?:with|by) code/.test(q)) return 'code'
   if (
-    /team[ -]?up|join (?:a |the |some )?(?:team|group)|join\s*\??$|form a team|pair up|teaming up|teammates?|team ?mates|team ?match/.test(
+    /team[ -]?up|join (?:a |the |some )?(?:team|group)|form a team|pair up|teaming up|teammates?|team ?mates|team ?match/.test(
       q,
     )
   )

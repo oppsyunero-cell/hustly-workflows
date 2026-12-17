@@ -304,7 +304,9 @@ export async function chat(body, events, signedIn, signal, liveCall = call) {
     if (named.length > 1 || (event && !safeCard(event))) return {answer: clarify, privateTurn: true}
     return { ...reply, privateTurn: true }
   }
-  const team = teaming()
+  // A standalone join question implies a team only when that action is available.
+  const teamJoin = available.has('Join a team') && /^(?:how (?:do i|can i|to) )?join\s*\??$/.test(q)
+  const team = teaming(teamJoin ? 'intent' : undefined)
   if (team) return team
   const now = Date.now()
   const options = discovery(q, previous, events, now, named.length)
