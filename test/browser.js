@@ -60,6 +60,13 @@ try {
   )
   await input.fill('Where can I filter competitions?')
   await input.press('Enter')
+  const filters = a.locator('[data-guide="Filters"]')
+  await a.getByRole('button', { name: 'Show me · Filters' }).waitFor()
+  await filters.evaluate(node => node.setAttribute('aria-disabled', 'true'))
+  await click(a, 'Show me · Filters')
+  await a.getByRole('alert').getByText(/unavailable/).waitFor()
+  assert.equal(await a.locator('.guide-highlight').count(), 0)
+  await filters.evaluate(node => node.removeAttribute('aria-disabled'))
   await click(a, 'Show me · Filters')
   await a.locator('[data-guide="Filters"].guide-highlight').waitFor()
   assert.equal(await a.getByRole('dialog').count(), 0)
@@ -80,9 +87,50 @@ try {
   await a.getByText(/Invite code/).waitFor()
   const code = await a.locator('.note b').innerText()
   assert.equal(code.length, 12)
+  await click(a, 'Ask Hustly')
+  await click(a, 'How do I register?')
+  await a.locator('.guide-answer').getByText(/add 1 more member/i).waitFor()
+  assert.equal(await a.locator('.guide-show').count(), 0)
+  await input.fill('When does registration close?')
+  await input.press('Enter')
+  await a.locator('.guide-answer').getByText(/GreenTech Hackathon closes/).waitFor()
+  await click(a, 'New chat')
+  await click(a, 'Close chat')
   await click(a, 'Close')
   await click(a, 'My events')
   await a.getByText('No registrations yet').waitFor()
+  // Simulate a transport that still resolves after cancellation.
+  await a.evaluate(() => {
+    document.querySelector('[data-guide="My teams"]').parentElement.inert = true
+    const original = window.fetch
+    window.fetch = (url, options) => {
+      if (JSON.parse(options?.body || '{}').op !== 'chat') return original(url, options)
+      window.chatSignal = options.signal
+      window.chatControls = JSON.parse(options.body).controls
+      return new Promise(resolve => {
+        window.replyLate = () => resolve(Response.json({ answer: 'Stale answer' }))
+      })
+    }
+    window.restoreFetch = () => { window.fetch = original }
+  })
+  await click(a, 'Ask Hustly')
+  for (const action of ['New chat', 'Saved']) {
+    await input.fill('Pending question')
+    await input.press('Enter')
+    await a.getByText('Thinking…').waitFor()
+    if (action === 'New chat') {
+      assert.ok(await a.evaluate(() => !window.chatControls.includes('My teams')))
+      await a.evaluate(() => { document.querySelector('[data-guide="My teams"]').parentElement.inert = false })
+    }
+    await click(a, action)
+    assert.ok(await a.evaluate(() => window.chatSignal.aborted))
+    await a.evaluate(() => window.replyLate())
+    if (action === 'Saved') await click(a, 'Ask Hustly')
+    await a.getByText('How can I help?').waitFor()
+    assert.equal(await a.locator('.guide-turn').count(), 0)
+  }
+  await a.evaluate(() => window.restoreFetch())
+  await click(a, 'Close chat')
   await b.emulateMedia({ reducedMotion: 'reduce' })
   await click(b, 'Ask Hustly')
   await click(b, 'Which events can I enter solo?')

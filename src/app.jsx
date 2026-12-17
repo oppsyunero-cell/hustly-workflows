@@ -445,6 +445,7 @@ function Auth({ demo, done, back, heading }) {
 }
 function Confirm({
   label,
+  disabledReason,
   title,
   body,
   act,
@@ -455,6 +456,7 @@ function Confirm({
     <A.Root>
       <A.Trigger
         data-guide={danger ? undefined : label}
+        data-guide-reason={disabledReason}
         className={cn('btn w-full', danger && 'secondary text-red-700')}
         disabled={disabled}
       >
@@ -643,6 +645,10 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
   const pending = d.pending.filter((r) => r.eid === e.id)
   const pool = d.pool.filter((v) => v.eid === e.id && v.size < e.max)
   const lead = t && t.owner === d.user.id
+  const missing = t ? e.min - t.members.length : 0
+  const rosterHint = missing > 0
+    ? `Add ${missing} more member${missing === 1 ? '' : 's'} to reach the minimum team size of ${e.min} before registering.`
+    : undefined
   const [copied, set] = useState(false)
   const Click =
     (op, more = {}) =>
@@ -941,17 +947,14 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
                 ))}
                 <p>
                   {lead
-                    ? t.members.length < e.min
-                      ? 'Add ' +
-                        (e.min - t.members.length) +
-                        ' more member(s) to register.'
-                      : 'Review the roster before registering.'
+                    ? rosterHint || 'Review the roster before registering.'
                     : 'Your captain will register the team.'}
                 </p>
                 {lead && (
                   <Confirm
                     label="Register team"
-                    disabled={busy || t.members.length < e.min}
+                    disabled={busy || missing > 0}
+                    disabledReason={rosterHint}
                     title="Confirm registration"
                     body={
                       'Register ' +
@@ -1659,6 +1662,9 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
               title="Publish this competition?"
               body="Students will see this listing in Explore and can register while registration is open."
               disabled={!!edits || checks.length > 0 || !!busy}
+              disabledReason={checks.length
+                ? 'Resolve the blocking checks and save the draft before publishing.'
+                : edits ? 'Save your draft changes before publishing.' : undefined}
               act={() => act({ op: 'publish', lid })}
             />
           )}
@@ -1796,6 +1802,7 @@ function Submissions({ listing, ai, act, busy }) {
             className="btn"
             disabled={!entries.length}
             data-guide="Screen with AI"
+            data-guide-reason={!entries.length ? 'Screening is available after the first submission.' : undefined}
             onClick={() => act({ op: 'screen', lid })}
           >
             <Sparkles /> Screen with AI

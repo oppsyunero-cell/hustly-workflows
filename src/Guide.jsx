@@ -75,12 +75,29 @@ function suggestions(page, panel, event, listingStatus) {
 // Resolve keys against the active surface only. No model text becomes a selector.
 function targets(root) {
   const scope = root.closest('.modal') || document
-  const result = new Map()
+  const available = new Map()
+  const disabled = new Map()
   for (const node of scope.querySelectorAll('[data-guide]')) {
     const key = node.dataset.guide
-    if (!result.has(key) && node.getClientRects().length) result.set(key, node)
+    if (available.has(key) || !node.getClientRects().length) continue
+    const control = node.querySelector('select') || node
+    if (control.closest(':disabled, [aria-disabled="true" i], [inert]')) {
+      disabled.set(key, node.dataset.guideReason ||
+        `${key} is temporarily unavailable. Wait for the current action to finish and try again.`)
+    } else {
+      disabled.delete(key)
+      available.set(key, node)
+    }
   }
-  return result
+  return { available, disabled }
+}
+
+function disabledReason(disabled, message) {
+  for (const [key, reason] of disabled) {
+    if (key === 'Register team' && /\b(register|apply|sign up|registration (is )?disabled)\b/i.test(message)) return reason
+    if (key === 'Screen with AI' && /screen|review submissions/i.test(message)) return reason
+    if (message.toLowerCase().includes(key.toLowerCase())) return reason
+  }
 }
 
 function Pointer({ point, dismiss }) {
@@ -206,11 +223,15 @@ export function Guide({
       button.style.bottom = ''
     }
   }, [page, panel])
-  useEffect(() => () => request.current?.abort(), [])
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setPending('')
     setPoint(null)
     setOpen(false)
     setError('')
+    return () => {
+      request.current?.abort()
+      request.current = null
+    }
   }, [view])
   useEffect(() => {
     if (!open) return
@@ -234,6 +255,7 @@ export function Guide({
 
   function reset() {
     request.current?.abort()
+    request.current = null
     setChat([])
     setDraft('')
     setPending('')
@@ -243,12 +265,18 @@ export function Guide({
   async function ask(text) {
     const message = text.trim()
     if (!message || pending) return
-    const controller = new AbortController()
-    request.current = controller
     setError('')
-    setPending(message)
     setDraft('')
     input.current.focus()
+    const { available, disabled } = targets(root.current)
+    const reason = disabledReason(disabled, message)
+    if (reason) {
+      setChat([...chat, { question: message, answer: reason, view }])
+      return
+    }
+    const controller = new AbortController()
+    request.current = controller
+    setPending(message)
     try {
       const result = await api(
         {
@@ -257,17 +285,18 @@ export function Guide({
           page,
           panel,
           eid: event?.id,
-          controls: [...targets(root.current).keys()].slice(0, 60),
+          controls: [...available.keys()].slice(0, 60),
           history: chat
             .slice(-4)
             .map(({ question, answer }) => ({ question, answer })),
         },
         controller.signal,
       )
-      if (!controller.signal.aborted)
-        setChat([...chat, { question: message, ...result, view }])
+      if (request.current !== controller) return
+      const blocked = targets(root.current).disabled.get(result.target)
+      setChat([...chat, { question: message, view, ...(blocked ? { answer: blocked } : result) }])
     } catch (e) {
-      if (controller.signal.aborted) return
+      if (request.current !== controller) return
       setError(
         e instanceof TypeError
           ? 'Couldn’t connect. Check your connection and try again.'
@@ -275,13 +304,17 @@ export function Guide({
       )
       setDraft(message)
     } finally {
-      if (!controller.signal.aborted) setPending('')
+      if (request.current === controller) {
+        request.current = null
+        setPending('')
+      }
     }
   }
   function pointTo(e) {
-    const node = targets(root.current).get(latest.target)
+    const { available, disabled } = targets(root.current)
+    const node = available.get(latest.target)
     if (!node) {
-      setError('That control is no longer here. Ask again about this page.')
+      setError(disabled.get(latest.target) || 'That control is no longer here. Ask again about this page.')
       return
     }
     setOpen(false)
@@ -346,10 +379,13 @@ export function Guide({
             aria-label="Chat history"
           >
             {chat.map(
-              ({ question, answer, target, label, view: context }, i) => (
+              ({ question, answer, target, label, simulated, view: context }, i) => (
                 <div className="guide-turn" key={i}>
                   <div className="guide-question">{question}</div>
-                  <div className="guide-answer">{answer}</div>
+                  <div className="guide-answer">
+                    {simulated && ai !== 'simulated' && <strong>Simulated AI · </strong>}
+                    {answer}
+                  </div>
                   {target &&
                     i === chat.length - 1 &&
                     !pending &&
