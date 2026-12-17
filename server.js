@@ -11,6 +11,7 @@ import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
 
 import { catalog } from './events.js'
+import { chat } from './guide.js'
 import * as ai from './organizer.js'
 const env = process.env,
   port = Number(env.PORT || 4173)
@@ -726,15 +727,19 @@ async function api(req, res) {
     cookie('', 0)
     return snapshot(null)
   }
+  // The trusted proxy appends the client address after any client-supplied values.
+  const ip =
+    (env.TRUST_PROXY === '1' &&
+      String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) ||
+    req.socket.remoteAddress
+  if (b.op === 'chat') {
+    rate('chat:' + ip, 30, 3600000)
+    return chat(b, allEvents(), !!user())
+  }
   if (b.op === 'otp' || b.op === 'verify') {
     const { column, identifier } = signInIdentifier(b)
     const now = Date.now()
     if (b.op === 'otp') {
-      // The trusted proxy appends the client address after any client-supplied values.
-      const ip =
-        (env.TRUST_PROXY === '1' &&
-          String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) ||
-        req.socket.remoteAddress
       rate('ip' + ip, 40, 900000)
       const previous = codes.get(identifier)
       check(

@@ -7,6 +7,7 @@ const server = spawn(process.execPath, ['server.js'], {
   env: {
     ...process.env,
     NODE_ENV: 'test',
+    AI_MODE: 'simulated',
     PORT: '4421',
     DB_PATH: ':memory:',
     SMTP_HOST: '',
@@ -47,6 +48,27 @@ async function auth(p, { email, phone }) {
 try {
   const a = await setup(1360),
     b = await setup(390)
+  await b.setViewportSize({ width: 320, height: 568 })
+  await b.getByRole('button', { name: 'Filters' }).click({ trial: true })
+  await b.getByRole('button', { name: 'Ask Hustly' }).click({ trial: true })
+  await b.setViewportSize({ width: 390, height: 850 })
+  await click(a, 'Ask Hustly')
+  const input = a.getByLabel('Message Hustly')
+  assert.equal(
+    await input.evaluate((el) => el === document.activeElement),
+    true,
+  )
+  await input.fill('Where can I filter competitions?')
+  await input.press('Enter')
+  await click(a, 'Show me · Filters')
+  await a.locator('[data-guide="Filters"].guide-highlight').waitFor()
+  assert.equal(await a.getByRole('dialog').count(), 0)
+  await click(a, 'Back to chat')
+  await click(a, 'New chat')
+  await a
+    .getByRole('button', { name: 'Which events can I enter solo?' })
+    .waitFor()
+  await a.keyboard.press('Escape')
   await click(a, 'Next featured competition')
   await click(a, 'Previous featured competition')
   await click(a, 'View competition')
@@ -61,6 +83,24 @@ try {
   await click(a, 'Close')
   await click(a, 'My events')
   await a.getByText('No registrations yet').waitFor()
+  await b.emulateMedia({ reducedMotion: 'reduce' })
+  await click(b, 'Ask Hustly')
+  await click(b, 'Which events can I enter solo?')
+  await click(b, 'Show me · Future Forms')
+  await b.locator('article.guide-highlight').getByText('Future Forms').waitFor()
+  await click(b, 'Future Forms')
+  await click(b, 'Ask Hustly')
+  await click(b, 'How do I register?')
+  await click(b, 'Show me · Register solo')
+  await b.locator('[data-guide="Register solo"].guide-highlight').waitFor()
+  await click(b, 'Back to chat')
+  await b.keyboard.press('Escape')
+  await b
+    .getByRole('dialog')
+    .getByText('Future Forms', { exact: true })
+    .waitFor()
+  await click(b, 'Close')
+  await b.evaluate(() => window.scrollTo(0, 0))
   await click(b, 'View competition')
   await click(b, 'Join a team')
   await auth(b, { phone: '0912345678' })
@@ -117,12 +157,19 @@ try {
   await click(a, 'Close')
   await click(a, 'My events')
   assert.equal(await a.locator('article').count(), 1)
+  await click(b, 'Organize')
+  await click(b, 'Ask Hustly')
+  await click(b, 'How do I host a competition?')
+  await click(b, 'Show me · New competition')
+  await b.locator('[data-guide="New competition"].guide-highlight').waitFor()
   await click(b, 'My account')
   await click(b, 'Sign out')
+  await click(b, 'Ask Hustly')
+  assert.equal(await b.locator('.guide-turn').count(), 0)
   await b.getByRole('button', { name: 'Get started' }).waitFor()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS desktop + mobile: OTP, resume, invite, roster, registration, project, preferences, filters, bookmarks, isolation, logout',
+    'PASS desktop + mobile: OTP, resume, invite, roster, registration, project, preferences, filters, bookmarks, guide chat and pointing, isolation, logout',
   )
 } finally {
   await browser.close()

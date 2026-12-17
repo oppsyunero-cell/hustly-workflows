@@ -12,6 +12,14 @@ Trợ lý AI cho ban tổ chức: dán mô tả thô → AI soạn tin đăng đ
 - Triển khai thử công khai: [render.yaml](render.yaml) bật `PUBLIC_DEMO=1`. Chế độ này hiện mã đăng nhập trên màn hình, ai cũng đăng nhập được bằng email bất kỳ, nên chỉ dùng dữ liệu giả.
 - Kiểm thử: `test/organizer.test.js` chạy toàn bộ luồng ở chế độ mô phỏng.
 
+## Ask Hustly
+
+Chọn **Ask Hustly** để trò chuyện bằng văn bản ngay trong trang đang xem. Thử hỏi “Which events can I enter solo?” rồi chọn **Show me** để con trỏ chỉ vào cuộc thi. Mở cuộc thi và hỏi tiếp về hạn đăng ký hoặc cách lập đội. Trong **Organize**, trợ lý cũng có thể chỉ cách tạo tin, đăng cuộc thi và sàng lọc bài. Người dùng tự bấm nút và xác nhận mọi thao tác.
+
+- Khách có thể hỏi mà không cần đăng nhập. Giới hạn 30 yêu cầu mỗi giờ cho mỗi địa chỉ IP và 600 ký tự mỗi tin nhắn. Bật `TRUST_PROXY=1` chỉ khi proxy tin cậy nối IP của khách vào cuối `X-Forwarded-For`.
+- Dùng chung khóa và chế độ AI ở trên. Khi dùng AI trực tuyến, máy chủ gửi câu hỏi, tối đa bốn lượt hỏi đáp gần nhất, tên màn hình, trạng thái đăng nhập, các điều khiển được phép và thông tin cuộc thi công khai. Không chụp màn hình, đọc giá trị trong biểu mẫu hay truy cập micro. Không nhập mã xác minh, mã mời hoặc dữ liệu riêng tư vào chat.
+- Lịch sử chỉ nằm trong bộ nhớ của thẻ trình duyệt. **New chat**, tải lại trang hoặc đổi tài khoản sẽ xóa hội thoại. Để hỏi chính thức về thể lệ và chuyển câu hỏi chưa được giải đáp đến ban tổ chức, dùng **Ask a question** trong chi tiết cuộc thi.
+
 ## Chạy trên máy
 
 Dùng Node.js 24.10 trở lên. Bản này đã được kiểm tra trên Windows với Node.js 26.14.0 và Chrome.

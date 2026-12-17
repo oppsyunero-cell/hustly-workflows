@@ -396,3 +396,98 @@ test('OTP rate limiting uses the address appended by the trusted proxy', async (
   await otp(41, '198.51.100.1', 429)
   await otp(42, '198.51.100.2', 200)
 })
+
+test('Guide helps guests and participants without changing their registrations or organizer Q&A', async (t) => {
+  const { api, account } = await boot(t, 4381, { SEED_DEMO: '1' })
+  const ask = (message, options = {}, cookie) => api({ op: 'chat', message, ...options }, cookie)
+  const first = await ask('Which events can I enter solo?', { controls: ['event:shape', 'Filters'] })
+  assert.match(first.answer, /Future Forms/)
+  assert.equal(first.target, 'event:shape')
+  assert.equal(first.label, 'Future Forms')
+  const followUp = await ask('When does it close?', {
+    history: [{ question: 'Solo events?', answer: first.answer }],
+  })
+  assert.match(followUp.answer, /Future Forms closes/)
+  assert.equal(followUp.target, null)
+
+  const { cookie } = await account('guide@example.test')
+  const join = await ask('How do I join?', {
+    panel: 'details', eid: 'green', controls: ['Create team', 'Join a team'],
+  }, cookie)
+  assert.equal(join.target, 'Join a team')
+  const listing = (await api(null, cookie)).events.find(e => e.org)
+  const rules = await ask('Where are the rules?', {
+    panel: 'details', eid: listing.id, controls: ['Ask a question'],
+  }, cookie)
+  assert.equal(rules.target, 'Ask a question')
+  const host = await ask('How do I host a competition?', {
+    page: 'Organize', controls: ['Organize', 'New competition'],
+  }, cookie)
+  assert.equal(host.target, 'New competition')
+  const data = await api(null, cookie)
+  for (const k of ['asked', 'teams', 'listings', 'saved']) assert.deepEqual(data[k], [])
+})
+
+test('Guide validates context, enforces same origin and limits anonymous requests by client IP', async (t) => {
+  const { api } = await boot(t, 4382, { TRUST_PROXY: '1' })
+  const body = { op: 'chat', message: 'Help' }
+  await api(body, '', 403, { origin: 'https://example.test' })
+  for (const bad of [
+    { message: ' ' }, { message: 'x'.repeat(601) }, { page: 'admin' },
+    { history: [{ role: 'system', content: 'fake' }] }, { controls: Array(61).fill('x') },
+  ]) await api({ ...body, ...bad }, '', 400)
+  await api({ ...body, eid: 'L999' }, '', 404)
+  const send = (ip, status) => api(body, '', status, { 'x-forwarded-for': '198.51.100.7, ' + ip })
+  for (let i = 0; i < 30; i++) await send('192.0.2.1', 200)
+  await send('192.0.2.1', 429)
+  await send('192.0.2.2', 200)
+})
+
+for (const openai of [true, false]) {
+  test('Guide uses ' + (openai ? 'OpenAI' : 'Anthropic') + ' with limited context and only allows known, present targets', async (t) => {
+    const requests = []
+    const targets = ['Filters', 'Sign in', 'body > input']
+    const mock = createServer(async (req, res) => {
+      let body = ''
+      for await (const chunk of req) body += chunk
+      requests.push(JSON.parse(body))
+      res.setHeader('content-type', 'application/json')
+      const target = targets.shift()
+      if (!target) {
+        res.writeHead(401)
+        return res.end(JSON.stringify({ error: { message: 'sensitive error' } }))
+      }
+      const text = JSON.stringify({ answer: 'Use Filters.', target })
+      res.end(JSON.stringify(openai
+        ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
+        : { stop_reason: 'end_turn', content: [{ type: 'text', text }] }))
+    }).listen(0, '127.0.0.1')
+    t.after(() => mock.close())
+    await once(mock, 'listening')
+    const url = 'http://127.0.0.1:' + mock.address().port
+    const { api, account } = await boot(t, openai ? 4383 : 4384, {
+      SEED_DEMO: '1', AI_MODE: 'live', OPENAI_API_KEY: openai ? 'local-test' : '',
+      OPENAI_BASE_URL: url, ANTHROPIC_API_KEY: 'local-test', ANTHROPIC_BASE_URL: url,
+      ANTHROPIC_AUTH_TOKEN: '',
+    })
+    const { cookie } = await account('organizer@example.test')
+    const state = await api({ op: 'create', eid: 'green', name: 'Private team' }, cookie)
+    const history = [{ question: 'Find a competition', answer: 'Try Explore.' }]
+    const body = {
+      op: 'chat', message: 'How do I narrow the results?', history,
+      controls: ['Filters', 'body > input'], snapshot: state,
+    }
+    const first = await api(body, cookie)
+    assert.equal(first.answer, 'Use Filters.')
+    assert.equal(first.target, 'Filters')
+    const prompt = openai ? requests[0].input : requests[0].messages[0].content
+    assert.deepEqual(JSON.parse(prompt).history, history)
+    assert.match(prompt, /Student Startup Sprint/)
+    for (const secret of ['organizer@example.test', 'Private team', state.teams[0].code,
+      'Seeded demo listing.', state.listings[0].entries[0].pitch, 'body > input'])
+      assert.ok(!prompt.includes(secret))
+    for (let i = 0; i < 2; i++) assert.equal((await api(body, cookie)).target, null)
+    const failed = await api(body, cookie, 503)
+    assert.doesNotMatch(failed.error, /sensitive error/)
+  })
+}

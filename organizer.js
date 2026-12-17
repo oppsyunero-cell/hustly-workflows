@@ -124,7 +124,7 @@ export function checks(d, now = Date.now()) {
 }
 
 // ---------- structured model calls ----------
-async function call(system, content, schema, effort) {
+export async function call(system, content, schema, effort, maxTokens = 16000) {
   let parsed, refused, incomplete
   try {
     if (provider === 'openai') {
@@ -135,7 +135,7 @@ async function call(system, content, schema, effort) {
         instructions: system,
         input: content,
         store: false,
-        max_output_tokens: 16000,
+        max_output_tokens: maxTokens,
         ...(reasoning && { reasoning: { effort } }),
         text: { format: zodTextFormat(schema, 'organizer') },
       })
@@ -146,7 +146,7 @@ async function call(system, content, schema, effort) {
     } else {
       const r = await client.beta.messages.parse({
         model,
-        max_tokens: 16000,
+        max_tokens: maxTokens,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         output_config: { effort, format: betaZodOutputFormat(schema) },

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Guide } from './Guide.jsx'
 import { createRoot } from 'react-dom/client'
 import * as D from '@radix-ui/react-dialog'
 import * as A from '@radix-ui/react-alert-dialog'
@@ -100,12 +101,13 @@ const form = (fn) => (e) => {
   e.preventDefault()
   fn(Object.fromEntries(new FormData(e.currentTarget)))
 }
-async function api(data) {
+async function api(data, signal) {
   const res = await fetch(
     '/api',
     data
       ? {
           method: 'POST',
+          signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
         }
@@ -171,7 +173,18 @@ function Banner({ events, show }) {
     </section>
   )
 }
-function Card({ ai, e, onSave, show, saved, t, pending, matched, teams }) {
+function Card({
+  explore,
+  ai,
+  e,
+  onSave,
+  show,
+  saved,
+  t,
+  pending,
+  matched,
+  teams,
+}) {
   const Icon = categories[e.type]
   return (
     <article className="card">
@@ -188,6 +201,7 @@ function Card({ ai, e, onSave, show, saved, t, pending, matched, teams }) {
         </span>
         <button
           className={cn('mark', saved && 'active')}
+          data-guide="Save"
           onClick={() => onSave(e)}
           aria-label={(saved ? 'Unsave ' : 'Save ') + e.title}
           aria-pressed={saved}
@@ -225,7 +239,10 @@ function Card({ ai, e, onSave, show, saved, t, pending, matched, teams }) {
           </div>
         )}
         <h3>
-          <button onClick={() => show(e)}>
+          <button
+            data-guide={explore ? 'event:' + e.id : 'Competition'}
+            onClick={() => show(e)}
+          >
             {teams ? t?.name || pending?.name : e.title}
           </button>
         </h3>
@@ -436,6 +453,7 @@ function Confirm({
   return (
     <A.Root>
       <A.Trigger
+        data-guide={danger ? undefined : label}
         className={cn('btn w-full', danger && 'secondary text-red-700')}
         disabled={disabled}
       >
@@ -562,7 +580,7 @@ function CompetitionDetails({ e, d, act, go, busy }) {
           ))}
         </div>
       )}
-      <div>
+      <div data-guide="Ask a question" tabIndex={-1}>
         <div className="flex items-center flex-wrap gap-2">
           <h3>Ask a question</h3>
           <Simulated ai={d.ai} />
@@ -648,6 +666,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
           <label>
             Team name
             <input
+              data-guide="Team name"
               name="name"
               placeholder="Choose a team name"
               maxLength={48}
@@ -680,6 +699,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
           <label>
             Invite code
             <input
+              data-guide="Invite code"
               name="code"
               placeholder="12-character code"
               required
@@ -738,6 +758,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
             <input
               type="url"
               required
+              data-guide="Project URL"
               name="link"
               defaultValue={t.entry || ''}
               placeholder="https://…"
@@ -782,7 +803,12 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
               ? 'External event'
               : 'Demo event'}
         </span>
-        <button disabled={!!busy} className="link" onClick={() => save(e)}>
+        <button
+          disabled={!!busy}
+          className="link"
+          data-guide="Save"
+          onClick={() => save(e)}
+        >
           <Bookmark fill={d.saved.includes(e.id) ? 'currentColor' : 'none'} />
           {d.saved.includes(e.id) ? 'Saved' : 'Save'}
         </button>
@@ -820,7 +846,11 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
             </a>
           )}
           {lead && Date.now() < e.round ? (
-            <button className="btn w-full mt-3" onClick={() => go('submit')}>
+            <button
+              className="btn w-full mt-3"
+              data-guide="Submit project"
+              onClick={() => go('submit')}
+            >
               {t.submitted ? 'Update project' : 'Submit project'}
             </button>
           ) : (
@@ -835,7 +865,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
             {price(e)}
           </span>
         )}
-        <span>
+        <span data-guide="Team size" tabIndex={-1}>
           <UsersRound />
           {size(e)}
         </span>
@@ -845,7 +875,11 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
         </span>
       </div>
       <p>{e.about}</p>
-      <div className="flex gap-2 items-center mt-3 text-sm font-semibold">
+      <div
+        data-guide="Registration deadline"
+        tabIndex={-1}
+        className="flex gap-2 items-center mt-3 text-sm font-semibold"
+      >
         <Clock3 size={16} />
         Registration {open(e) ? 'closes' : 'closed'} {date(e.closes, true)}
       </div>
@@ -871,6 +905,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
                     Invite code <b>{t.code}</b>{' '}
                     <button
                       className="link"
+                      data-guide="Copy"
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(t.code)
@@ -946,6 +981,7 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
         )}
         {e.external ? (
           <a
+            data-guide="Visit organizer"
             href={e.external}
             target="_blank"
             rel="noopener noreferrer"
@@ -981,17 +1017,26 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
                     act={Click('solo')}
                   />
                 ) : (
-                  <button className="btn" onClick={() => go('details', true)}>
+                  <button
+                    data-guide="Register solo"
+                    className="btn"
+                    onClick={() => go('details', true)}
+                  >
                     Sign in to register solo
                   </button>
                 ))}
               {e.max > 1 && (
                 <div className="grid grid-cols-2 gap-3">
-                  <button className="btn" onClick={() => go('create', true)}>
+                  <button
+                    className="btn"
+                    data-guide="Create team"
+                    onClick={() => go('create', true)}
+                  >
                     Create team
                   </button>
                   <button
                     className="btn secondary"
+                    data-guide="Join a team"
                     onClick={() => go('join', true)}
                   >
                     Join a team
@@ -1037,6 +1082,7 @@ function NewCompetition({ act, busy, select }) {
             required
             minLength={40}
             maxLength={20000}
+            data-guide="Competition brief"
             aria-describedby="brief-length"
             disabled={!!busy}
             value={brief}
@@ -1522,6 +1568,7 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
                 rows={5}
                 maxLength={20000}
                 value={draft.rules}
+                data-guide="Compare rules"
                 aria-describedby="rules-help"
                 onChange={pick((rules) => {
                   setCompared(false)
@@ -1563,6 +1610,7 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
             <label>
               Revision instructions
               <textarea
+                data-guide="Revise with AI"
                 value={note}
                 required
                 rows={3}
@@ -1745,6 +1793,7 @@ function Submissions({ listing, ai, act, busy }) {
           <button
             className="btn"
             disabled={!entries.length}
+            data-guide="Screen with AI"
             onClick={() => act({ op: 'screen', lid })}
           >
             <Sparkles /> Screen with AI
@@ -1884,6 +1933,7 @@ function Published({ listing, ai, act, busy, edits, edit, select }) {
         {['Submissions', 'Questions', 'Edit listing'].map((name) => (
           <button
             key={name}
+            data-guide={name}
             aria-pressed={tab === name}
             onClick={() => {
               if (name !== tab && (!edits || select(listing.id))) setTab(name)
@@ -1975,7 +2025,11 @@ function Organize({
               </button>
             )
           ) : (
-            <button className="btn" onClick={() => go('brief')}>
+            <button
+              className="btn"
+              data-guide="New competition"
+              onClick={() => go('brief')}
+            >
               <Plus /> New competition
             </button>
           )}
@@ -2055,6 +2109,8 @@ function App() {
     [cat, category] = useState('All'),
     [sort, order] = useState('Recommended'),
     [filters, filter] = useState(initial)
+  const [chat, setChat] = useState([])
+  useEffect(() => setChat([]), [d?.user?.id])
   const input = useRef(null)
   const version = useRef(0)
   async function refresh() {
@@ -2238,6 +2294,17 @@ function App() {
             : Number(!!match(b)) - Number(!!match(a)),
     )
   const entry = ['details', 'join', 'create', 'submit'].includes(panel)
+  const guide = !['auth', 'signup', 'profile'].includes(panel) && (
+    <Guide
+      key={user?.id || 'guest'}
+      {...{ api, chat, setChat, page, panel, lid }}
+      ai={d.ai}
+      event={entry ? e : null}
+      listingStatus={
+        organizing && d.listings.find((item) => item.id === lid)?.status
+      }
+    />
+  )
   return (
     <>
       <header inert={!!(organizing && busy)}>
@@ -2256,6 +2323,7 @@ function App() {
             ).map(([name, Icon]) => (
               <button
                 key={name}
+                data-guide={name}
                 aria-current={page === name ? 'page' : undefined}
                 onClick={() => navTo(name)}
               >
@@ -2268,6 +2336,7 @@ function App() {
             {user ? (
               <button
                 className="account"
+                data-guide="My account"
                 aria-label="My account"
                 onClick={() => go('profile')}
               >
@@ -2278,6 +2347,7 @@ function App() {
             ) : (
               <>
                 <button
+                  data-guide="Sign in"
                   className="font-semibold text-sm"
                   onClick={() => {
                     resume(null)
@@ -2323,6 +2393,7 @@ function App() {
                   <div className="search">
                     <Search />
                     <input
+                      data-guide="Search competitions"
                       aria-label="Search competitions"
                       placeholder="Search competitions..."
                       ref={input}
@@ -2342,6 +2413,7 @@ function App() {
                   </div>
                   <button
                     className="btn secondary"
+                    data-guide="Filters"
                     onClick={() => go('filters')}
                   >
                     <SlidersHorizontal /> Filters
@@ -2369,7 +2441,7 @@ function App() {
                     </button>
                   ))}
                 </div>
-                <label className="sort">
+                <label className="sort" data-guide="Sort competitions">
                   <ArrowDownWideNarrow />
                   {sort}
                   <ChevronDown size={15} />
@@ -2414,6 +2486,7 @@ function App() {
             <section className="cards">
               {list.map((x) => (
                 <Card
+                  explore={explore}
                   key={x.id}
                   ai={d.ai}
                   e={x}
@@ -2451,6 +2524,7 @@ function App() {
           unless marked external.
         </footer>
       </main>
+      {!panel && guide}
       <D.Root
         open={!!panel}
         onOpenChange={(v) => {
@@ -2459,7 +2533,14 @@ function App() {
       >
         <D.Portal>
           <D.Overlay className="shade" />
-          <D.Content key={panel} aria-describedby={undefined} className="modal">
+          <D.Content
+            key={panel}
+            aria-describedby={undefined}
+            className="modal guide-host"
+            onEscapeKeyDown={(ev) => {
+              if (document.querySelector('.guide-chat')) ev.preventDefault()
+            }}
+          >
             <D.Close aria-label="Close" className="close" disabled={!!busy}>
               <X size={19} />
             </D.Close>
@@ -2520,7 +2601,11 @@ function App() {
                   }).map(([k, [title, ...options]]) => (
                     <label key={k}>
                       {title}
-                      <select name={k} defaultValue={filters[k]}>
+                      <select
+                        data-guide={title}
+                        name={k}
+                        defaultValue={filters[k]}
+                      >
                         {options.map((v) => (
                           <option key={v}>{v}</option>
                         ))}
@@ -2538,7 +2623,9 @@ function App() {
                     >
                       Reset filters
                     </button>
-                    <button className="btn">Apply filters</button>
+                    <button className="btn" data-guide="Apply filters">
+                      Apply filters
+                    </button>
                   </div>
                 </form>
               </>
@@ -2608,6 +2695,7 @@ function App() {
                 {err}
               </div>
             )}
+            {guide}
           </D.Content>
         </D.Portal>
       </D.Root>
