@@ -74,6 +74,7 @@ function discovery(q, previous, events, now, current, intent) {
     /\b(?:how (?:do|can)|where|when|deadline|register|submit|organize|host|publish|filter|save|join|create)\b/.test(
       q,
     )
+  const request = q.replace(/[?.!]+$/, '').replace(/^(?:(?:can|could|would) you |please |kindly )+/, '').replace(/ (?:for me|please)$/, '')
   const filterOnly = /^(?:(?:only|just|in|what about|how about|show me|any) )?(?:online|hanoi|ho chi minh city|da nang|solo|alone|design|research|pitch|startups?)\??$/.test(q)
   const refining = previous && /\b(?:these|those|them|ones|only|instead)\b/.test(q)
   const search =
@@ -86,7 +87,7 @@ function discovery(q, previous, events, now, current, intent) {
       noCode ||
       (solo && !current && /\b(?:enter|compete|apply|register|join|participate)\b/.test(q)) ||
       ((solo || type || location) && (eventsRequested || refining || (type && looking))) ||
-      /^(?:(?:show|suggest|recommend|find)(?: me)? )?(?:(?:a|an|some|three|3|open) )*(?:events?|competitions?)\??$/.test(q))
+      /^(?:(?:show|suggest|recommend|find)(?: me)? )?(?:(?:a|an|some|three|3|open) )*(?:events?|competitions?|contests?)$/.test(request))
   const discoveryQuery = search || eventsRequested || /\b(?:startups?|khoi nghiep)\b/.test(q) ||
     (/\b(?:like|interested|yeu thich)\b/.test(q) && /\b(?:ideas|suggestions|recommendations|goi y)\b/.test(q))
   return { search, discoveryQuery, filters, candidates, seen, more }
@@ -318,7 +319,7 @@ function safeCard(event) {
   return !sensitive(event.title) && !sensitive(event.about)
 }
 
-export async function chat(body, events, signedIn, signal, liveCall = call) {
+export async function chat(body, events, signedIn, signal, liveCall = call, classify = inferIntent) {
   const parsed = request.safeParse(body)
   if (!parsed.success)
     throw Object.assign(Error('Send a message of 1 to 600 characters from a Hustly page.'), {
@@ -352,7 +353,7 @@ export async function chat(body, events, signedIn, signal, liveCall = call) {
   }
   // A standalone join question implies a team only when that action is available.
   const teamJoin = available.has('Join a team') && /^(?:how (?:do i|can i|to) )?join\s*\??$/.test(q)
-  const intent = inferIntent(message)
+  const intent = classify(message)
   // Explicit solo and event questions can share words with captain examples.
   const eventQuery = /\b(?:events?|competitions?|contests?) (?:that )?(?:need|require|for)\b|\b(?:solo|without a team|alone|by myself)\b/.test(q)
   const teamHint = !eventQuery && ['find', 'recruit', 'friends', 'code', 'intent'].includes(intent) ? intent : undefined

@@ -57,3 +57,40 @@ test('Unseen requests distinguish existing teammates from public matches and cod
   for (const id of results.search.picks)
     assert.match(events.find((e) => e.id === id).about, /source code/i)
 })
+
+// Remove the example under test from the classifier, keeping platform rules
+// and live catalog grounding intact. Check the same actionable outcomes.
+test('All 160 routes and shortlists survive withholding their own training question', async () => {
+  const outcome = ({ search, recruit, pairing, target }) => ({
+    events: search?.picks,
+    recruit,
+    stage: pairing?.stage,
+    target,
+  })
+  for (const row of corpus) {
+    const { question, events, body, controls, choose, user, signedIn } = row
+    const classify = trainIntents(corpus.filter((sample) => sample.question !== question))
+    const request = {
+      message: question,
+      ...(body || { controls, eid: choose ? undefined : events[0].id }),
+    }
+    const args = [request, events, signedIn ?? Boolean(user)]
+    const full = await chat(...args)
+    const withheld = await chat(...args, undefined, undefined, classify)
+    assert.deepEqual(outcome(withheld), outcome(full), question)
+  }
+})
+
+test('Polite requests for three options still return three actionable results', async () => {
+  for (const message of [
+    'Please recommend three competitions.',
+    'Can you show me three events?',
+    'Could you suggest 3 events?',
+    'Can you recommend some events for me?',
+    'Which are the best competitions to start with?',
+  ]) {
+    assert.ok(corpus.every((row) => row.question !== message))
+    const result = await chat({ message }, events, false)
+    assert.equal(new Set(result.search?.picks).size, 3, message)
+  }
+})

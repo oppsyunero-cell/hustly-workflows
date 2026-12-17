@@ -63,7 +63,7 @@ const topics = [
   ['judging', /\b(judg(?:es|ed|ing|e)|rubric|scor(?:es?|ed|ing)|evaluation criteria|winners? (?:chosen|selected))\b/],
   ['eligibility', /\b(eligib\w*|qualify|age limit|minimum age|(?:under|i'm|i am|aged?) \d{1,2}|high school|non[ -]student|students? only|international students?)\b/],
   ['eligibility', /\b(?:need|require|submit|upload) (?:an? )?(?:student )?id\b/],
-  ['beginner', /\b(beginners?|newbie|first time|first[ -](?:timers?|try|attempt)|no experience|inexperienced|easy to start|easiest (?:event|competition|contest)|new to (?:this|competitions|hackathons))\b/],
+  ['beginner', /\b(beginners?|newbie|first (?:time|competition|event|contest)|(?:events?|competitions?) to start with|first[ -](?:timers?|try|attempt)|no experience|inexperienced|easy to start|easiest (?:event|competition|contest)|new to (?:this|competitions|hackathons))\b/],
   ['skills', /\b(skills?|prerequisites?|background|experience (?:do|is|required)|what should i (?:know|learn))\b/],
 ]
 const otherTask = /\b(team ?mates?|recruit|team up|team code|find members|join a team|invite|log in|sign in|verification|publish|draft|screen submissions|organize|my listing|as an organizer|override|my competition|host a)\b/
