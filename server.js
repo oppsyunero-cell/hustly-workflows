@@ -74,6 +74,8 @@ if (!get("SELECT name FROM pragma_table_info('teams') WHERE name='pitch'"))
   db.exec(
     'ALTER TABLE teams ADD COLUMN pitch TEXT; ALTER TABLE teams ADD COLUMN sample INTEGER DEFAULT 0',
   )
+if (!get("SELECT name FROM pragma_table_info('questions') WHERE name='source_field'"))
+  db.exec('ALTER TABLE questions ADD COLUMN source_field TEXT; ALTER TABLE questions ADD COLUMN quote TEXT')
 const fixed = catalog(get('SELECT * FROM config').epoch)
 const kinds = [...new Set(fixed.map((e) => e.type))]
 // Organizer listings become events once published. Their ids start with L.
@@ -157,6 +159,8 @@ function listing(l) {
   const d = JSON.parse(l.draft),
     eid = 'L' + l.id
   d.currency ??= 'VND'
+  d.rules ??= ''
+  d.conflicts ??= []
   return {
     id: l.id,
     eid: l.published ? eid : null,
@@ -189,7 +193,7 @@ function listing(l) {
       }
     }),
     questions: all(
-      'SELECT q.id,q.uid,u.name,q.q,q.a,q.by,q.escalated,q.at FROM questions q JOIN users u ON u.id=q.uid WHERE q.eid=? ORDER BY q.at DESC',
+      'SELECT q.id,q.uid,u.name,q.q,q.a,q.by,q.source_field,q.quote,q.escalated,q.at FROM questions q JOIN users u ON u.id=q.uid WHERE q.eid=? ORDER BY q.at DESC,q.id DESC',
       eid,
     ).map((q) => ({ ...q, escalated: !!q.escalated })),
   }
@@ -226,7 +230,7 @@ function snapshot(u) {
       uid,
     ).map(listing),
     asked: all(
-      'SELECT id,eid,q,a,by,escalated,at FROM questions WHERE uid=? ORDER BY at DESC',
+      'SELECT id,eid,q,a,by,source_field,quote,escalated,at FROM questions WHERE uid=? ORDER BY at DESC,id DESC',
       uid,
     ).map((q) => ({ ...q, escalated: !!q.escalated })),
     teams,
@@ -423,11 +427,27 @@ function transaction(write) {
 const rubric = (d) =>
   JSON.stringify(d.judging.map((j) => [j.criterion, j.weight]).sort())
 
-function saveDraft(l, d) {
+function officialRules(value) {
+  check(typeof value === 'string' && value.length <= 20000,
+    'Enter up to 20,000 characters of official rules.')
+  return value.trim()
+}
+
+function saveDraft(l, d, retained) {
+  const previous = JSON.parse(l.draft)
+  // A normal save may dismiss verified conflicts, never introduce or rewrite them.
+  if (!d.conflicts) {
+    const keep = Array.isArray(retained) && new Set(retained.map((c) => JSON.stringify(c)))
+    d.conflicts = d.rules === previous.rules
+      ? (previous.conflicts || []).filter((c) =>
+          (!keep || keep.has(JSON.stringify(c))) &&
+          JSON.stringify(d[c.field]) === JSON.stringify(previous[c.field]))
+      : []
+  }
   if (l.published) {
     const [issue] = ai.structuralChecks(d)
     check(!issue, 'A published listing must stay valid. ' + issue?.message)
-    if (rubric(JSON.parse(l.draft)) !== rubric(d)) {
+    if (rubric(previous) !== rubric(d)) {
       run('DELETE FROM reviews WHERE tid IN (SELECT id FROM teams WHERE eid=?)', 'L' + l.id)
       run('UPDATE listings SET screened=NULL WHERE id=?', l.id)
     }
@@ -440,7 +460,13 @@ function organize(u, b) {
   const l = mine(u.id, b.lid),
     eid = 'L' + l.id,
     now = Date.now()
-  if (b.op === 'listing') return saveDraft(l, ai.normalize(b.draft, kinds))
+  if (b.op === 'listing') {
+    const d = ai.normalize(b.draft, kinds)
+    d.rules = b.draft?.rules === undefined
+      ? JSON.parse(l.draft).rules || ''
+      : officialRules(b.draft.rules)
+    return saveDraft(l, d, b.draft?.conflicts)
+  }
   if (b.op === 'publish') {
     check(!l.published, 'This listing is already published.')
     const c = ai.checks(JSON.parse(l.draft))
@@ -508,9 +534,10 @@ function organize(u, b) {
   check(q, 'Question not found.')
   const a = typeof b.a === 'string' ? b.a.trim() : ''
   check(a && a.length <= 800, 'Enter an answer of up to 800 characters.')
-  run("UPDATE questions SET a=?,by='organizer' WHERE id=?", a, q.id)
+  run("UPDATE questions SET a=?,by='organizer',source_field=NULL,quote=NULL WHERE id=?", a, q.id)
   if (b.faq) {
     const d = JSON.parse(l.draft)
+    if (d.conflicts) d.conflicts = d.conflicts.filter((c) => c.field !== 'faq')
     const existing = d.faq.find((f) => f.qid === q.id)
     if (existing) existing.a = a
     else d.faq = [...d.faq, { qid: q.id, q: q.q.slice(0, 240), a }].slice(-20)
@@ -547,10 +574,18 @@ async function assist(u, b) {
     )
     return
   }
-  if (b.op === 'revise') {
+  if (b.op === 'revise' || b.op === 'reconcile') {
     const l = mine(u.id, b.lid),
-      note = str(b.note, 1, 1000, 'Write an instruction of up to 1,000 characters.')
-    const d = await ai.revise(JSON.parse(l.draft), note, l.brief, kinds, now)
+      current = JSON.parse(l.draft)
+    let d
+    if (b.op === 'reconcile') {
+      const rules = officialRules(b.rules)
+      check(rules, 'Paste the official rules to compare.')
+      d = { ...current, rules, conflicts: await ai.reconcile(current, rules) }
+    } else {
+      const note = str(b.note, 1, 1000, 'Write an instruction of up to 1,000 characters.')
+      d = await ai.revise(current, note, l.brief, kinds, now)
+    }
     transaction(() => {
       const fresh = mine(u.id, b.lid)
       check(
@@ -567,18 +602,20 @@ async function assist(u, b) {
     check(e, 'Competition not found.')
     const q = str(b.q, 3, 600, 'Write a question of up to 600 characters.')
     rate('ask' + u.id, 20, 3600000)
-    const { issues, ...facts } = JSON.parse(
-      get('SELECT draft FROM listings WHERE id=?', +e.id.slice(1)).draft,
-    )
-    const r = await ai.ask(facts, q)
+    const lid = +e.id.slice(1)
+    const { draft } = get('SELECT draft FROM listings WHERE id=?', lid)
+    const r = await ai.ask(JSON.parse(draft), q)
+    const found = r.found && get('SELECT draft FROM listings WHERE id=?', lid).draft === draft
     run(
-      'INSERT INTO questions(eid,uid,q,a,by,escalated,at) VALUES(?,?,?,?,?,?,?)',
+      'INSERT INTO questions(eid,uid,q,a,by,source_field,quote,escalated,at) VALUES(?,?,?,?,?,?,?,?,?)',
       e.id,
       u.id,
       q,
-      r.found ? r.answer : null,
-      r.found ? 'ai' : null,
-      +!r.found,
+      found ? r.answer : null,
+      found ? 'ai' : null,
+      found ? r.source_field : null,
+      found ? r.quote : null,
+      +!found,
       Date.now(),
     )
     return
@@ -636,9 +673,10 @@ async function api(req, res) {
     403,
   )
   let body = ''
+  req.setEncoding('utf8')
   for await (const chunk of req) {
     body += chunk
-    check(body.length < 49152, 'Request too large.', 413)
+    check(body.length < 131072, 'Request too large.', 413)
   }
   let b
   try {
@@ -740,7 +778,7 @@ async function api(req, res) {
   }
   const u = user()
   check(u, 'Please sign in to continue.', 401)
-  if (['draft', 'revise', 'ask', 'screen'].includes(b.op)) {
+  if (['draft', 'revise', 'reconcile', 'ask', 'screen'].includes(b.op)) {
     rate('ai' + u.id, 60, 3600000)
     await assist(u, b)
     return snapshot(user())

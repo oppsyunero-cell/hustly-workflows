@@ -443,6 +443,20 @@ function Answer({ item, ai }) {
         )}
       </div>
       <div className="whitespace-pre-wrap">{item.a}</div>
+      {item.quote && (
+        <blockquote className="mt-3 border-l-2 border-emerald-600 pl-3 text-sm text-slate-700">
+          <strong>
+            {item.source_field === 'rules'
+              ? 'From the rules: '
+              : item.source_field === 'faq'
+                ? 'From the FAQ: '
+                : 'From the listing (' +
+                  item.source_field.replaceAll('_', ' ') +
+                  '): '}
+          </strong>
+          “{item.quote}”
+        </blockquote>
+      )}
     </div>
   ) : (
     <span className="chip bg-amber-50 text-amber-900">
@@ -516,8 +530,8 @@ function CompetitionDetails({ e, d, act, go, busy }) {
           <Simulated ai={d.ai} />
         </div>
         <p className="mt-2">
-          AI answers from this listing. The organizer receives questions AI
-          can’t answer.
+          AI cites the listing or official rules. Questions without a supporting
+          quote go to the organizer.
         </p>
         {d.user ? (
           <form onSubmit={ask} className="mt-3">
@@ -1172,7 +1186,87 @@ function focusIssue(field) {
   target?.scrollIntoView({ block: 'center' })
 }
 
-function Issues({ checks, issues, dismiss, ai }) {
+// Only offer direct edits for values the corresponding control can represent.
+function ruleValue({ field, rules_value: value }) {
+  if (field === 'min' || field === 'max')
+    return /^(?:[1-9]|10)$/.test(value) ? Number(value) : null
+  if (field === 'registration_deadline' || field === 'submission_deadline') {
+    const date = new Date(value + 'T00:00:00Z')
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+      ? value
+      : null
+  }
+  if (field === 'prize' && /^\d+$/.test(value) && Number(value) <= 1e12)
+    return Number(value)
+  if (field === 'currency' && ['USD', 'VND'].includes(value)) return value
+  if (field === 'type' && Object.keys(categories).slice(1).includes(value))
+    return value
+  if (
+    ['title', 'host', 'location', 'summary'].includes(field) &&
+    value.length <= (fieldLengths[field] ?? 400)
+  )
+    return value
+  return null
+}
+
+function RuleConflict({ item, resolve }) {
+  const value = ruleValue(item)
+  const label =
+    item.field === 'min'
+      ? 'Minimum team size'
+      : item.field === 'max'
+        ? 'Maximum team size'
+        : item.field.replaceAll('_', ' ')
+  return (
+    <li className="space-y-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+      <button
+        className="link text-left capitalize"
+        onClick={() => focusIssue(item.field)}
+      >
+        {label}
+      </button>
+      <dl className="grid grid-cols-2 gap-3">
+        <div>
+          <dt className="text-xs font-semibold">Listing says</dt>
+          <dd>{item.listing_value || 'Not set'}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-semibold">Rules say</dt>
+          <dd>{item.rules_value}</dd>
+        </div>
+      </dl>
+      <blockquote className="border-l-2 border-amber-500 pl-3">
+        “{item.rules_quote}”
+      </blockquote>
+      {item.note && <p>{item.note}</p>}
+      {value === null && (
+        <p className="text-xs">
+          {['min', 'max'].includes(item.field)
+            ? 'Team sizes must be between 1 and 10. Review this field manually.'
+            : 'Review this field manually.'}
+        </p>
+      )}
+      <div className="org-line">
+        <button
+          className="link"
+          disabled={value === null}
+          onClick={() => resolve(value)}
+        >
+          Use rules value
+        </button>
+        <button
+          className="link text-current underline"
+          onClick={() => resolve(null)}
+        >
+          Dismiss
+        </button>
+      </div>
+    </li>
+  )
+}
+
+function Issues({ checks, issues, dismiss, ai, conflicts, resolve, compared }) {
   function issue(item, i, hard) {
     const blocker = hard || item.severity === 'blocker'
     return (
@@ -1207,6 +1301,29 @@ function Issues({ checks, issues, dismiss, ai }) {
   return (
     <section className="card org-section">
       <h3>Issues</h3>
+      {(compared || conflicts.length > 0) && (
+        <>
+          <div className="org-line">
+            <h4 className="text-sm font-semibold" role="status">
+              Rule conflicts ({conflicts.length})
+            </h4>
+            <Simulated ai={ai} />
+          </div>
+          {conflicts.length > 0 ? (
+            <ul className="space-y-3">
+              {conflicts.map((item, i) => (
+                <RuleConflict
+                  key={i}
+                  item={item}
+                  resolve={(value) => resolve(i, value)}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm">No quoted conflicts to review.</p>
+          )}
+        </>
+      )}
       <h4 className="text-sm font-semibold">
         Listing checks ({checks.length})
       </h4>
@@ -1232,10 +1349,30 @@ function Issues({ checks, issues, dismiss, ai }) {
 
 function DraftEditor({ listing, edits, edit, act, busy, ai }) {
   const [note, setNote] = useState('')
+  const [compared, setCompared] = useState(false)
   const { id: lid, checks } = listing
   const published = listing.status === 'published'
   const draft = edits || listing.draft
+  const otherEdits =
+    edits &&
+    JSON.stringify({ ...edits, rules: listing.draft.rules }) !==
+      JSON.stringify(listing.draft)
+  const conflicts = draft.rules === listing.draft.rules ? draft.conflicts : []
   const change = (key, value) => edit({ ...draft, [key]: value })
+  async function reconcile(ev) {
+    ev.preventDefault()
+    if (await act({ op: 'reconcile', lid, rules: draft.rules })) {
+      edit(null)
+      setCompared(true)
+    }
+  }
+  function resolve(i, value) {
+    edit({
+      ...draft,
+      ...(value !== null && { [conflicts[i].field]: value }),
+      conflicts: conflicts.filter((_, j) => i !== j),
+    })
+  }
   function field(key, label, type = 'text') {
     const props = {
       id: 'draft-' + key,
@@ -1336,6 +1473,54 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
           ))}
         </form>
         <aside className="stack min-w-0">
+          <form className="card org-section" onSubmit={reconcile}>
+            <div className="org-line">
+              <h3>Official rules</h3>
+              <Simulated ai={ai} />
+            </div>
+            <label>
+              Rules text (optional)
+              <textarea
+                rows={5}
+                maxLength={20000}
+                value={draft.rules}
+                aria-describedby="rules-help"
+                onChange={pick((rules) => {
+                  setCompared(false)
+                  change('rules', rules)
+                })}
+                placeholder="Paste the official rules to check dates, team sizes and other requirements."
+              />
+            </label>
+            <p id="rules-help" className="text-xs text-slate-600">
+              {otherEdits
+                ? 'Save your other edits before comparing.'
+                : 'Comparing saves these rules for Q&A. You choose which listing fields to update.'}{' '}
+              {draft.rules.length.toLocaleString('en-US')}/20,000
+            </p>
+            <button
+              className="btn secondary"
+              disabled={!!otherEdits || !draft.rules.trim()}
+            >
+              <Sparkles /> Compare rules
+            </button>
+            {busy === 'reconcile' && (
+              <p role="status" className="note">
+                AI is comparing rules… 10–40 s
+              </p>
+            )}
+          </form>
+          <Issues
+            checks={checks}
+            issues={draft.issues}
+            {...{ ai, conflicts, resolve, compared }}
+            dismiss={(i) =>
+              change(
+                'issues',
+                draft.issues.filter((_, j) => i !== j),
+              )
+            }
+          />
           <form className="card org-section" onSubmit={revise}>
             <label>
               Revision instructions
@@ -1360,17 +1545,6 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
               </div>
             )}
           </form>
-          <Issues
-            checks={checks}
-            issues={draft.issues}
-            ai={ai}
-            dismiss={(i) =>
-              change(
-                'issues',
-                draft.issues.filter((_, j) => i !== j),
-              )
-            }
-          />
         </aside>
       </div>
       <div className="editor-actions">

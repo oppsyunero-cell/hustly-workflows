@@ -104,9 +104,18 @@ test('Organizer drafts, publishes, answers questions and screens submissions', a
   s = await api({ op: 'ask', eid, q: 'Can first-year students join?' }, student.cookie)
   assert.equal(s.asked[0].by, 'ai')
   assert.equal(s.asked[0].escalated, false)
+  assert.equal(s.asked[0].source_field, 'faq')
+  assert.equal(s.asked[0].quote, good.faq[0].a)
+  const cited = (await api(null, org.cookie)).listings[0].questions[0]
+  assert.equal(cited.source_field, 'faq')
+  assert.equal(cited.quote, good.faq[0].a)
+  const nearMiss = await api({ op: 'ask', eid, q: 'Can students join remotely?' }, student.cookie)
+  assert.equal(nearMiss.asked[0].escalated, true)
   s = await api({ op: 'ask', eid, q: 'Is there a mentor session?' }, student.cookie)
   assert.equal(s.asked[0].escalated, true)
   assert.equal(s.asked[0].a, null)
+  assert.equal(s.asked[0].source_field, null)
+  assert.equal(s.asked[0].quote, null)
   await api({ op: 'ask', eid: 'green', q: 'Hello there?' }, student.cookie, 400)
   const q = (await api(null, org.cookie)).listings[0].questions.find((x) => x.escalated)
   await api({ op: 'reply', lid: l.id, qid: q.id, a: 'Yes' }, student.cookie, 404)
@@ -198,6 +207,56 @@ test('Only initial publication requires a future registration deadline', async (
   await api({ op: 'listing', lid, draft: past }, cookie)
   await api({ op: 'revise', lid, note: 'Review the summary' }, cookie)
   await api({ op: 'listing', lid, draft: { ...past, host: '' } }, cookie, 400)
+  for (const change of [
+    { registration_deadline: '2000-02-31' },
+    { submission_deadline: '2030-01-01oops' },
+    { submission_deadline: '1999-12-31' },
+    { timeline: [{ label: 'Final', date: '2026-02-29' }] },
+  ]) await api({ op: 'listing', lid, draft: { ...past, ...change } }, cookie, 400)
+  assert.equal((await api(null, cookie)).listings[0].draft.submission_deadline, draft.submission_deadline)
+})
+
+test('Vietnamese rules flag quoted differences without changing or publishing the draft', async (t) => {
+  const { api, account } = await boot(t, 4379)
+  const { cookie } = await account('host@example.test')
+  const { id: lid, draft } = (await api({ op: 'draft', brief }, cookie)).listings[0]
+  // Historical comparison only. No publication depends on today's date.
+  Object.assign(draft, {
+    registration_deadline: '2026-12-31', submission_deadline: '2027-01-02', min: 3, max: 5,
+  })
+  await api({ op: 'listing', lid, draft }, cookie)
+  const rules = 'Hạn đăng ký: 23:59 ngày 22/11/2026. Mỗi đội có tối thiểu 1 thành viên, không giới hạn số thành viên.'
+  const op = { op: 'reconcile', lid, rules }
+  await api(op, (await account('other@example.test')).cookie, 404)
+  await api({ ...op, rules: ' ' }, cookie, 400)
+  await api({ ...op, rules: 'x'.repeat(20001) }, cookie, 400)
+  await api({ op: 'listing', lid, draft: { ...draft, rules: 'x'.repeat(20001) } }, cookie, 400)
+  await api(op, cookie)
+  const saved = (await api(null, cookie)).listings[0]
+  assert.equal(saved.status, 'draft')
+  assert.equal(saved.draft.rules, rules)
+  const { conflicts } = saved.draft
+  assert.equal(conflicts.length, 3)
+  for (const c of conflicts) {
+    assert.ok(c.rules_quote && rules.includes(c.rules_quote))
+    assert.equal(c.listing_value, String(draft[c.field]))
+    assert.equal(saved.draft[c.field], draft[c.field])
+  }
+  const values = Object.fromEntries(conflicts.map((c) => [c.field, c.rules_value]))
+  assert.equal(values.registration_deadline, '2026-11-22')
+  assert.equal(values.min, '1')
+  assert.match(values.max, /unlimited|không giới hạn/i)
+  // Apply one value, dismiss another. A client cannot fabricate findings.
+  const keep = conflicts.find((c) => c.field === 'max')
+  const edited = { ...saved.draft, min: 1, conflicts: [keep, { ...keep, rules_quote: 'invented' }] }
+  const result = (await api({ op: 'listing', lid, draft: edited }, cookie)).listings[0]
+  assert.deepEqual(result.draft.conflicts, [keep])
+  assert.equal(result.draft.min, 1)
+  const next = (await api({ ...op, rules: 'Hạn đăng ký 2026-12-31. Hạn nộp bài 2027-01-01. Đội 1–4 người.' }, cookie)).listings[0]
+  assert.deepEqual(Object.fromEntries(next.draft.conflicts.map((c) => [c.field, c.rules_value])),
+    { submission_deadline: '2027-01-01', max: '4' })
+  const cleared = await api({ op: 'listing', lid, draft: { ...next.draft, rules: '' } }, cookie)
+  assert.equal(cleared.listings[0].draft.conflicts.length, 0)
 })
 
 test('Sample teams respect the roster bounds, including solo and large teams', async (t) => {
@@ -233,25 +292,76 @@ test('Only changes to judging names or weights invalidate all reviews and overri
   }
 })
 
-test('Screening skips changed pitches, flags missing reviews and respects revised judging', async (t) => {
+async function mockLive(t, port) {
   const ai = createServer().listen(0, '127.0.0.1')
   t.after(() => ai.close())
   await once(ai, 'listening')
-  const { api, account } = await boot(t, 4376, {
+  const { api, account } = await boot(t, port, {
     SEED_DEMO: '1', AI_MODE: 'live', ANTHROPIC_API_KEY: 'local-test', ANTHROPIC_AUTH_TOKEN: '',
     ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + ai.address().port,
   })
-  const { cookie, listings: [{ id: lid, eid, entries }] } = await account('organizer@example.test')
-  const captain = await account('sample1-0-0@example.test')
+  const { cookie, listings: [listing] } = await account('organizer@example.test')
   async function respond(body, output, during, status = 200) {
     const request = once(ai, 'request', { signal: AbortSignal.timeout(5000) })
-    const result = api({ lid, ...body }, cookie, status)
+    const result = api({ lid: listing.id, ...body }, cookie, status)
     const [, res] = await request
     if (during) await during()
     res.setHeader('content-type', 'application/json')
     res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(output) }] }))
     return (await result).listings?.[0]
   }
+  return { api, account, cookie, listing, respond }
+}
+
+test('Live revisions enforce dates and AI evidence must match the saved source', async (t) => {
+  const { api, cookie, listing, respond } = await mockLive(t, 4380)
+  const { id: lid, eid, draft } = listing
+  const revise = { op: 'revise', note: 'Review dates' }
+  await respond(revise, { ...draft, submission_deadline: '2000-01-01' }, null, 400)
+  await respond(revise, { ...draft, timeline: [{ label: 'Round', date: '2027-13-01', detail: '' }] }, null, 400)
+  const rules = 'Teams may include\n  students from different schools.'
+  const conflict = { field: 'eligibility', listing_value: 'Students', rules_value: 'Mixed teams',
+    rules_quote: 'Teams may include students from different schools.', note: 'Check eligibility.' }
+  const compare = { op: 'reconcile', rules }
+  const output = { conflicts: [conflict, { ...conflict, rules_quote: 'invented' }, { ...conflict, rules_quote: ' ' }] }
+  const checked = await respond(compare, output)
+  assert.equal(checked.draft.conflicts.length, 1)
+  const revised = await respond(revise, draft)
+  assert.equal(revised.draft.rules, rules)
+  assert.deepEqual(revised.draft.conflicts, checked.draft.conflicts)
+  const ask = { op: 'ask', eid, q: 'Can students from different schools team up?' }
+  const answer = { found: true, answer: 'Yes.', source_field: 'rules', quote: conflict.rules_quote }
+  for (const quote of ['', 'students from the same school', conflict.note]) {
+    const [q] = (await respond(ask, { ...answer, quote })).questions
+    assert.ok(q.escalated)
+    assert.equal(q.a, null)
+    assert.equal(q.quote, null)
+  }
+  const [q] = (await respond(ask, answer)).questions
+  assert.equal(q.source_field, 'rules')
+  assert.equal(q.quote, answer.quote)
+  assert.equal(q.a, answer.answer)
+  const reply = await api({ op: 'reply', lid, qid: q.id, a: 'Confirmed.' }, cookie)
+  assert.equal(reply.asked[0].quote, null)
+  assert.equal(reply.asked[0].source_field, null)
+  const faqAnswer = { ...answer, source_field: 'faq', quote: draft.faq[0].a }
+  const faqAsk = { ...ask, q: draft.faq[0].q }
+  const supported = await respond(faqAsk, faqAnswer)
+  assert.equal(supported.questions[0].quote, faqAnswer.quote)
+  const stale = await respond(faqAsk, faqAnswer, async () => {
+    await api({ op: 'listing', lid, draft: { ...revised.draft, faq: [] } }, cookie)
+  })
+  assert.equal(stale.questions[0].escalated, true)
+  assert.equal(stale.questions[0].quote, null)
+  await respond(compare, output, async () => {
+    await api({ op: 'listing', lid, draft: { ...revised.draft, host: 'New host' } }, cookie)
+  }, 409)
+})
+
+test('Screening skips changed pitches, flags missing reviews and respects revised judging', async (t) => {
+  const { api, account, cookie, listing, respond } = await mockLive(t, 4376)
+  const { id: lid, eid, entries } = listing
+  const captain = await account('sample1-0-0@example.test')
   const screened = await respond({ op: 'screen' }, { entries: [] }, async () => {
     await api({ op: 'submit', eid, link: entries[0].link, pitch: 'A new pitch while AI is working.' }, captain.cookie)
   })
@@ -259,7 +369,7 @@ test('Screening skips changed pitches, flags missing reviews and respects revise
   assert.equal(review(entries[0].tid), null)
   assert.equal(review(entries[1].tid).total, null)
   assert.ok(review(entries[1].tid).flags.length)
-  const asked = await respond({ op: 'ask', eid, q: 'Is lunch provided?' }, { found: false, answer: '' })
+  const asked = await respond({ op: 'ask', eid, q: 'Is lunch provided?' }, { found: false, answer: '', source_field: '', quote: '' })
   const qid = asked.questions[0].id
   const { listings: [{ draft }] } = await api({ op: 'reply', lid, qid, a: 'Yes.', faq: true }, cookie)
   draft.judging[0].criterion = 'Revised criterion'
