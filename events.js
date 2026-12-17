@@ -25,6 +25,7 @@ export function catalog(epoch) {
       9,
       5000,
       'Create a launch campaign for a circular fashion label. Present audience research, a channel plan and your budget in ten slides.',
+      true,
     ],
     [
       'horizon',
@@ -37,6 +38,7 @@ export function catalog(epoch) {
       21,
       15000,
       'Pitch a new product for coastal communities. Include evidence from potential customers and a route to market.',
+      true,
     ],
     [
       'green',
@@ -60,7 +62,8 @@ export function catalog(epoch) {
       1,
       6,
       3000,
-      'Design a type-led identity for a public arts festival. Submit a poster, a digital application and a short rationale.',
+      'Design a poster for a public arts festival. Submit your design, a social media graphic and a short rationale.',
+      true,
     ],
     [
       'orbit',
@@ -97,6 +100,7 @@ export function catalog(epoch) {
       25,
       2500,
       'Document how a local ecosystem is changing. Submit your observations and a short illustrated report.',
+      true,
     ],
     [
       'wave',
@@ -121,6 +125,7 @@ export function catalog(epoch) {
       8,
       4000,
       'Help a small business choose a growth strategy. Submit a financial model and a recommendation for the board.',
+      true,
     ],
     [
       'launch',
@@ -133,6 +138,7 @@ export function catalog(epoch) {
       16,
       11000,
       'Propose an affordable learning service and defend your business model in a three-minute pitch.',
+      true,
     ],
     [
       'forest',
@@ -146,14 +152,87 @@ export function catalog(epoch) {
       7500,
       'Use an open dataset to identify neighborhoods most exposed to extreme heat. Build a map and propose an intervention.',
     ],
+    [
+      'market',
+      'Street Eats Pitch',
+      'Hanoi Food Collective',
+      'Pitch / Startup',
+      'Hanoi',
+      1,
+      3,
+      10,
+      3500,
+      'Pitch a street food stall in three minutes. Bring a one-page menu, sample prices and a plan for your first weekend.',
+      true,
+    ],
+    [
+      'voices',
+      'City Voices',
+      'Open Ear Archive',
+      'Research',
+      'Online',
+      1,
+      2,
+      13,
+      1800,
+      'Record an audio story about your neighborhood. Interview a local resident with permission and edit the story to four minutes.',
+      true,
+    ],
+    [
+      'paper',
+      'Paper Trails',
+      'Fold Studio',
+      'Design',
+      'Online',
+      1,
+      1,
+      17,
+      2200,
+      'Draw a pocket guide to your favorite walk. Submit a six-panel illustrated map as a PDF or photos of a hand-folded zine.',
+      true,
+    ],
+    [
+      'refill',
+      'Refill Challenge',
+      'Circular Campus',
+      'Case competition',
+      'Da Nang',
+      2,
+      5,
+      20,
+      4500,
+      'Plan a reusable cup program for campus cafés. Present the costs, a return incentive and a pilot timeline in five slides.',
+      true,
+    ],
+    [
+      'wayfinding',
+      'Wayfinding Jam',
+      'Transit Design Lab',
+      'Design',
+      'Ho Chi Minh City',
+      2,
+      4,
+      24,
+      5000,
+      'Design signs for a busy bus station. Sketch a family of icons and show how a first-time visitor would find their stop.',
+      true,
+    ],
+    [
+      'reef',
+      'Reef Rescue',
+      'Coastal Makers',
+      'Hackathon',
+      'Online',
+      1,
+      4,
+      28,
+      9500,
+      'Code a tool to track coral reef health. Submit a working app, the source code and a short video using sample survey data.',
+    ],
   ]
   return records
-    .map(([id, title, host, type, location, min, max, days, prize, about]) => {
-      const closes =
-        (Math.floor((epoch + 7 * 3600000) / day) + days + 1) * day -
-        7 * 3600000 -
-        1
-      return {
+    .map(
+      ([
         id,
         title,
         host,
@@ -161,12 +240,31 @@ export function catalog(epoch) {
         location,
         min,
         max,
-        closes,
+        days,
         prize,
         about,
-        round: closes + 14 * day,
-      }
-    })
+        noCode = false,
+      ]) => {
+        const closes =
+          (Math.floor((epoch + 7 * 3600000) / day) + days + 1) * day -
+          7 * 3600000 -
+          1
+        return {
+          id,
+          title,
+          host,
+          type,
+          location,
+          min,
+          max,
+          closes,
+          prize,
+          about,
+          noCode,
+          round: closes + 14 * day,
+        }
+      },
+    )
     .concat({
       id: 'mit',
       title: 'MIT $50K Vietnam Entrepreneurship Competition',

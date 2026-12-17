@@ -1,3 +1,4 @@
+import { nextSteps } from '../guide-steps.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
@@ -78,7 +79,8 @@ function targets(root) {
   const result = new Map()
   for (const node of scope.querySelectorAll('[data-guide]')) {
     const key = node.dataset.guide
-    if (!result.has(key) && node.getClientRects().length) result.set(key, node)
+    if (!node.disabled && !result.has(key) && node.getClientRects().length)
+      result.set(key, node)
   }
   return result
 }
@@ -108,8 +110,8 @@ function Pointer({ point, dismiss }) {
           node.dataset.guide,
         )
       arrow.classList.toggle('guide-above', above)
-      arrow.style.left = x + 'px'
-      arrow.style.top = (above ? rect.top - 38 : y) + 'px'
+      arrow.style.left = (above ? rect.right - 29 : x) + 'px'
+      arrow.style.top = (above ? rect.top - 21 : y) + 'px'
     }
     target.scrollIntoView({
       block: 'center',
@@ -154,7 +156,88 @@ function Pointer({ point, dismiss }) {
   )
 }
 
+// Render only local listing data. A provider can rank IDs, never supply links or HTML.
+export function summary(event) {
+  const sentence = event.about.split(/(?<=[.!?])\s/)[0]
+  return sentence.length > 100
+    ? sentence.slice(0, 97).replace(/\s+\S*$/, '') + '…'
+    : sentence
+}
+
+function Choices({ items, art, select, compare, more }) {
+  if (!items.length) return <p>These listings are no longer available.</p>
+  if (!select) return <p>{items.map((item) => item.title).join(' · ')}</p>
+  return (
+    <div className="guide-choices">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className="guide-choice"
+          aria-label={'View ' + item.title}
+          onClick={(ev) =>
+            select(item, ev.currentTarget.getBoundingClientRect())
+          }
+        >
+          <img alt="" src={art(item)} />
+          <span>
+            <strong>{item.title}</strong>
+            <span>{summary(item)}</span>
+            <small>
+              {item.location} ·{' '}
+              {item.max === 1
+                ? 'Solo'
+                : item.min === 1
+                  ? 'Solo or team'
+                  : item.min + '–' + item.max + ' people'}
+            </small>
+          </span>
+          <ArrowUpRight />
+        </button>
+      ))}
+      {(compare || more) && (
+        <div className="guide-actions">
+          {compare && (
+            <button
+              type="button"
+              className="guide-show"
+              onClick={() => compare(items.map((e) => e.id))}
+            >
+              <Search /> View {items.length} in Explore
+            </button>
+          )}
+          {more && (
+            <button type="button" className="link" onClick={more}>
+              Show more
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function nextStep(root) {
+  const controls = targets(root)
+  const step = nextSteps.find(([key]) => controls.has(key))
+  if (!step) return null
+  const [key, text] = step
+  const node = controls.get(key)
+  return {
+    key,
+    text,
+    node,
+    label: node.tagName === 'INPUT' ? key : node.textContent.trim() || key,
+  }
+}
+
 export function Guide({
+  events,
+  art,
+  openPick,
+  showPicks,
+  guidePoint,
+  shortlist,
   api,
   chat,
   setChat,
@@ -177,7 +260,11 @@ export function Guide({
   const request = useRef(null)
   const view = [page, panel, event?.id, lid].join('/')
   const latest = chat.at(-1)
-  const freshView = latest && latest.view !== view
+  const [step, setStep] = useState(null)
+  const search = chat.findLast((turn) => turn.search)?.search
+  const browsing = !panel || panel === 'filters' || panel === 'details'
+  const followUp =
+    latest && (latest.view !== view || latest.search) && event && step
 
   function close() {
     setOpen(false)
@@ -189,6 +276,7 @@ export function Guide({
   useLayoutEffect(() => {
     if (panel || page !== 'Explore') return
     const actions = document.querySelector('main > .toolbar .actions')
+    if (!actions) return
     const button = launcher.current
     const place = () => {
       const { top, bottom } = actions.getBoundingClientRect()
@@ -205,15 +293,25 @@ export function Guide({
       button.removeAttribute('data-above-toolbar')
       button.style.bottom = ''
     }
-  }, [page, panel])
+  }, [page, panel, shortlist])
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
-    setPoint(null)
     setOpen(false)
     setError('')
-  }, [view])
+    setPoint(null)
+    const intent = guidePoint.current
+    if (panel !== 'details' || !intent || intent.id !== event?.id) return
+    guidePoint.current = null
+    const action = nextStep(root.current)
+    if (action)
+      setPoint({
+        node: action.node,
+        from: intent.from || launcher.current.getBoundingClientRect(),
+      })
+  }, [view, shortlist])
   useEffect(() => {
     if (!open) return
+    setStep(event && nextStep(root.current))
     input.current.focus({ preventScroll: true })
     const outside = (e) => {
       if (!root.current.contains(e.target)) setOpen(false)
@@ -229,8 +327,17 @@ export function Guide({
     }
   }, [open])
   useLayoutEffect(() => {
-    if (open) log.current.scrollTop = log.current.scrollHeight
-  }, [open, chat, pending, error])
+    if (!open) return
+    const box = log.current
+    const choices = box.querySelector('.guide-turn:last-child .guide-choices')
+    // Fit the action row too. For an unusually tall result, start at its first card.
+    if (choices && choices.offsetHeight + 20 > box.clientHeight) {
+      box.scrollTop +=
+        choices.getBoundingClientRect().top -
+        box.getBoundingClientRect().top -
+        10
+    } else box.scrollTop = box.scrollHeight
+  }, [open, chat, pending, error, followUp])
 
   function reset() {
     request.current?.abort()
@@ -257,6 +364,7 @@ export function Guide({
           page,
           panel,
           eid: event?.id,
+          search,
           controls: [...targets(root.current).keys()].slice(0, 60),
           history: chat
             .slice(-4)
@@ -278,8 +386,8 @@ export function Guide({
       if (!controller.signal.aborted) setPending('')
     }
   }
-  function pointTo(e) {
-    const node = targets(root.current).get(latest.target)
+  function pointTo(e, key = latest.target) {
+    const node = targets(root.current).get(key)
     if (!node) {
       setError('That control is no longer here. Ask again about this page.')
       return
@@ -288,6 +396,13 @@ export function Guide({
     setPoint({ node, from: e.currentTarget.getBoundingClientRect() })
   }
 
+  function select(item, from) {
+    setOpen(false)
+    if (panel === 'details' && event?.id === item.id) {
+      const action = nextStep(root.current)
+      if (action) setPoint({ node: action.node, from })
+    } else openPick(item, from)
+  }
   return (
     <div className={'guide guide-' + (panel || 'page')} ref={root}>
       <button
@@ -346,10 +461,44 @@ export function Guide({
             aria-label="Chat history"
           >
             {chat.map(
-              ({ question, answer, target, label, view: context }, i) => (
+              (
+                {
+                  question,
+                  answer,
+                  target,
+                  label,
+                  view: context,
+                  search: results,
+                  hasMore,
+                },
+                i,
+              ) => (
                 <div className="guide-turn" key={i}>
                   <div className="guide-question">{question}</div>
                   <div className="guide-answer">{answer}</div>
+                  {results?.picks.length > 0 && (
+                    <Choices
+                      items={results.picks
+                        .map((id) => events.find((e) => e.id === id))
+                        .filter(Boolean)}
+                      art={art}
+                      select={browsing ? select : null}
+                      compare={
+                        i === chat.length - 1 &&
+                        !pending &&
+                        !panel &&
+                        shortlist?.join() !== results.picks.join() &&
+                        results.picks.length > 1
+                          ? showPicks
+                          : null
+                      }
+                      more={
+                        i === chat.length - 1 && !pending && !panel && hasMore
+                          ? () => ask('Show more')
+                          : null
+                      }
+                    />
+                  )}
                   {target &&
                     i === chat.length - 1 &&
                     !pending &&
@@ -365,17 +514,27 @@ export function Guide({
                 </div>
               ),
             )}
-            {(!chat.length || freshView) && !pending && !error && (
+            {followUp && !pending && !error && (
+              <div className="guide-turn">
+                <div className="guide-answer">
+                  <strong>{event.title}</strong> · {step.text}
+                </div>
+                <button
+                  type="button"
+                  className="guide-show"
+                  onClick={(e) => pointTo(e, step.key)}
+                >
+                  <MousePointer2 /> Show me <span>· {step.label}</span>
+                </button>
+              </div>
+            )}
+            {!chat.length && !pending && !error && (
               <div className="guide-start">
-                {!freshView && (
-                  <>
-                    <h3>How can I help?</h3>
-                    <p>
-                      Ask me about a competition or let me point you to the next
-                      step.
-                    </p>
-                  </>
-                )}
+                <h3>How can I help?</h3>
+                <p>
+                  Ask me about a competition or let me point you to the next
+                  step.
+                </p>
                 <div className="guide-suggestions">
                   {suggestions(page, panel, event, listingStatus).map(
                     ([Icon, text]) => (

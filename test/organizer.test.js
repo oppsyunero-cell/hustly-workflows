@@ -401,11 +401,11 @@ test('Guide helps guests and participants without changing their registrations o
   const { api, account } = await boot(t, 4381, { SEED_DEMO: '1' })
   const ask = (message, options = {}, cookie) => api({ op: 'chat', message, ...options }, cookie)
   const first = await ask('Which events can I enter solo?', { controls: ['event:shape', 'Filters'] })
-  assert.match(first.answer, /Future Forms/)
-  assert.equal(first.target, 'event:shape')
-  assert.equal(first.label, 'Future Forms')
+  assert.equal(first.search.picks[0], 'shape')
+  assert.equal(first.search.picks.length, 3)
+  assert.equal(first.target, null)
   const followUp = await ask('When does it close?', {
-    history: [{ question: 'Solo events?', answer: first.answer }],
+    history: [{ question: 'Solo events?', answer: first.answer }], search: first.search,
   })
   assert.match(followUp.answer, /Future Forms closes/)
   assert.equal(followUp.target, null)
@@ -446,7 +446,7 @@ test('Guide validates context, enforces same origin and limits anonymous request
 for (const openai of [true, false]) {
   test('Guide uses ' + (openai ? 'OpenAI' : 'Anthropic') + ' with limited context and only allows known, present targets', async (t) => {
     const requests = []
-    const targets = ['Filters', 'Sign in', 'body > input']
+    const targets = ['Filters', 'Sign in', 'body > input', 'Explore', 'event:shape']
     const mock = createServer(async (req, res) => {
       let body = ''
       for await (const chunk of req) body += chunk
@@ -457,7 +457,8 @@ for (const openai of [true, false]) {
         res.writeHead(401)
         return res.end(JSON.stringify({ error: { message: 'sensitive error' } }))
       }
-      const text = JSON.stringify({ answer: 'Use Filters.', target })
+      const picks = target === 'event:shape' ? ['shape', 'shape', 'missing', 'paper', 'voices', 'capital'] : []
+      const text = JSON.stringify({ answer: 'Use Filters.', target, picks })
       res.end(JSON.stringify(openai
         ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
         : { stop_reason: 'end_turn', content: [{ type: 'text', text }] }))
@@ -486,8 +487,44 @@ for (const openai of [true, false]) {
     for (const secret of ['organizer@example.test', 'Private team', state.teams[0].code,
       'Seeded demo listing.', state.listings[0].entries[0].pitch, 'body > input'])
       assert.ok(!prompt.includes(secret))
-    for (let i = 0; i < 2; i++) assert.equal((await api(body, cookie)).target, null)
+    for (let i = 0; i < 3; i++) assert.equal((await api({ ...body, controls: ['Filters', 'Explore'] }, cookie)).target, null)
+    const curated = await api({ op: 'chat', message: 'I like making art and telling stories. Any ideas?' }, cookie)
+    assert.deepEqual(curated.search.picks, ['shape', 'paper', 'voices'])
+    const direct = await api({ op: 'chat', message: 'I want to find events that does not need coding' }, cookie)
+    assert.deepEqual(direct.search.picks, ['shape', 'capital', 'market'])
+    assert.equal(requests.length, 5)
     const failed = await api(body, cookie, 503)
     assert.doesNotMatch(failed.error, /sensitive error/)
   })
 }
+
+test('Guide shortlists real no-code events, refines them and resolves references without repeating picks', async (t) => {
+  const { api } = await boot(t, 4385, { SEED_DEMO: '1' })
+  const { events } = await api()
+  const ask = (message, search) => api({ op: 'chat', message, search, controls: ['Explore', 'Filters'] })
+  const matches = r => r.search.picks.map(key => events.find(e => e.id === key))
+  const first = await ask('I want to find events that does not need coding')
+  assert.equal(first.target, null)
+  assert.deepEqual(first.search.picks, ['shape', 'capital', 'market'])
+  assert.ok(matches(first).every(e => e.noCode && e.closes > Date.now()))
+  const these = await ask('Which of these are online?', first.search)
+  assert.deepEqual(these.search.picks, ['shape', 'capital'])
+  const next = await ask('Show 3 more', first.search)
+  assert.equal(matches(next).length, 3)
+  assert.ok(matches(next).every(e => e.noCode && !first.search.picks.includes(e.id)))
+  const online = await ask('Only online', next.search)
+  const solo = await ask('Which ones can I enter solo?', online.search)
+  assert.equal(matches(solo).length, 3)
+  assert.ok(matches(solo).every(e => e.noCode && e.location === 'Online' && e.min === 1))
+  const second = await ask('Tell me about the second one', first.search)
+  assert.deepEqual(second.search.picks, ['capital'])
+  assert.deepEqual((await ask('Show more', second.search)).search.picks, next.search.picks)
+  const step = await api({ op: 'chat', message: 'What’s next?', panel: 'details',
+    eid: 'capital', controls: ['Explore', 'Create team', 'Join a team'] })
+  assert.equal(step.target, 'Create team')
+  assert.match((await ask('When does it close?', second.search)).answer, /Capital Case Cup closes/)
+  const none = await ask('Show me no-code hackathons')
+  assert.deepEqual(none.search.picks, [])
+  assert.match(none.answer, /couldn’t find/)
+  await api({ op: 'chat', message: 'More', search: { ...first.search, picks: Array(4).fill('shape') } }, '', 400)
+})
