@@ -395,3 +395,69 @@ for (const [id, bg, a, b, c] of [
           circle(b, 300, 135, 36),
   )
 }
+
+// A set of screen-printed posters for the additional demo competitions.
+for (const [id, sky, far, near, sun] of [
+  ['market', '#ffcca2', '#fa5939', '#8d1e40', '#fff39e'],
+  ['reef', '#5cd8e4', '#0889b5', '#00436d', '#fff2b9'],
+]) {
+  render(
+    id,
+    600,
+    270,
+    sky,
+    circle(sun, 305, 110, 90) +
+      many(6, (i) =>
+        group(
+          -i * 38,
+          120 + 25 * i,
+          1,
+          0,
+          p(
+            i < 2 ? far : near,
+            'M0 0 q60 -50 120 0 t120 0 t120 0 t120 0 t120 0 t120 0 t120 0 V180 H0 Z',
+          ) +
+            line(
+              i % 2 ? sky : sun,
+              'M0 6 q60 -50 120 0 t120 0 t120 0 t120 0 t120 0 t120 0 t120 0',
+              3,
+            ),
+        ),
+      ),
+  )
+}
+for (const [id, bg, a, b, c] of [
+  ['voices', '#311869', '#8152ed', '#ff9384', '#ffdb95'],
+  ['paper', '#fff3c7', '#f299b0', '#cf3532', '#064543'],
+  ['refill', '#ffbd56', '#f34c2f', '#63254b', '#fff0b7'],
+  ['wayfinding', '#154299', '#3477dd', '#99e8e3', '#ffcd2a'],
+]) {
+  render(
+    id,
+    600,
+    270,
+    bg,
+    id === 'voices' || id === 'refill'
+      ? many(35, (i) => {
+          const h =
+            15 + 100 * Math.abs(Math.sin(i * 0.29)) * (0.4 + rand() * 0.6)
+          return line(
+            [a, b, c][Math.floor(i / 4) % 3],
+            'M' + (12 + i * 17) + ' ' + (135 - h) + 'v' + 2 * h,
+            11,
+          )
+        })
+      : many(12, (i) =>
+          group(
+            i * 58 - 72,
+            135,
+            1,
+            0,
+            p(
+              [a, b, c, bg][i % 4],
+              'M0 -160 L118 0 0 160 H-60 L58 0 -60 -160 Z',
+            ),
+          ),
+        ),
+  )
+}

@@ -124,7 +124,7 @@ export function checks(d, now = Date.now()) {
 }
 
 // ---------- structured model calls ----------
-async function call(system, content, schema, effort) {
+export async function call(system, content, schema, effort, maxTokens = 16000, options) {
   let parsed, refused, incomplete
   try {
     if (provider === 'openai') {
@@ -135,27 +135,31 @@ async function call(system, content, schema, effort) {
         instructions: system,
         input: content,
         store: false,
-        max_output_tokens: 16000,
+        max_output_tokens: maxTokens,
         ...(reasoning && { reasoning: { effort } }),
         text: { format: zodTextFormat(schema, 'organizer') },
-      })
+      }, options)
       refused = r.output.some((item) =>
         item.type === 'message' && item.content.some((part) => part.type === 'refusal'))
       incomplete = r.status === 'incomplete'
       parsed = r.output_parsed
     } else {
-      const r = await client.beta.messages.parse({
+      // Inspect the stop reason before parsing. A refusal can contain plain text.
+      const r = await client.beta.messages.create({
         model,
-        max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
+        max_tokens: maxTokens,
+        betas: ['server-side-fallback-2026-07-01', 'structured-outputs-2025-12-15'],
         fallbacks: 'default',
         output_config: { effort, format: betaZodOutputFormat(schema) },
         system,
         messages: [{ role: 'user', content }],
-      })
+      }, options)
       refused = r.stop_reason === 'refusal'
       incomplete = r.stop_reason === 'max_tokens'
-      parsed = r.parsed_output
+      if (!refused && !incomplete) {
+        const output = r.content?.find(block => block.type === 'text')
+        if (output) parsed = schema.parse(JSON.parse(output.text))
+      }
     }
   } catch (e) {
     if (e instanceof SDK.RateLimitError)
@@ -166,7 +170,7 @@ async function call(system, content, schema, effort) {
       throw fail('Could not reach the AI service. Try again.', 503)
     if (e instanceof SDK.APIError)
       throw fail('The AI service returned an error. Try again.', 502)
-    if (provider === 'openai' && (e instanceof SyntaxError || e instanceof z.ZodError))
+    if (e instanceof SyntaxError || e instanceof z.ZodError)
       throw fail('AI response was incomplete. Try a shorter text.', 502)
     throw e
   }
@@ -176,7 +180,7 @@ async function call(system, content, schema, effort) {
     throw fail('AI response was incomplete. Try a shorter text.', 502)
   return parsed
 }
-const guard = (s) => String(s).replace(/</g, '‹')
+export const guard = (s) => String(s).replace(/</g, '‹')
 
 const DraftSchema = (types) =>
   z.object({

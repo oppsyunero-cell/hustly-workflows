@@ -11,6 +11,7 @@ import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
 
 import { catalog } from './events.js'
+import { chat } from './guide.js'
 import * as ai from './organizer.js'
 const env = process.env,
   port = Number(env.PORT || 4173)
@@ -53,6 +54,7 @@ const db = new DatabaseSync(
 db.exec(`
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS config(epoch INTEGER);
+CREATE TABLE IF NOT EXISTS guide_usage(day TEXT PRIMARY KEY,calls INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name TEXT,tags TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
 CREATE TABLE IF NOT EXISTS saved(uid INTEGER REFERENCES users,eid TEXT,PRIMARY KEY(uid,eid));
@@ -163,6 +165,29 @@ function rate(k, n, ms) {
     times = (limits.get(k) || []).filter((t) => t > now - ms)
   check(times.length < n, 'Too many attempts. Please wait and try again.', 429)
   limits.set(k, [...times, now])
+}
+const guideLimit = /^\d+$/.test(env.GUIDE_DAILY_LIMIT) ? Number(env.GUIDE_DAILY_LIMIT) : 2000
+let guideInFlight = 0
+async function liveChat(...args) {
+  const day = ai.today()
+  if (!guideLimit) return null
+  if (guideInFlight >= 4) {
+    if (get('SELECT calls FROM guide_usage WHERE day=?', day)?.calls >= guideLimit) return null
+    check(false, 'Ask Hustly is busy, try again in a moment', 429)
+  }
+  // Count attempted provider calls, including failures and disconnects.
+  const reserved = run(
+    `INSERT INTO guide_usage VALUES(?,1)
+     ON CONFLICT(day) DO UPDATE SET calls=calls+1 WHERE calls<?`,
+    day, guideLimit,
+  )
+  if (!reserved.changes) return null
+  guideInFlight++
+  try {
+    return await ai.call(...args)
+  } finally {
+    guideInFlight--
+  }
 }
 setInterval(() => {
   for (const [k, c] of codes) if (c.until < Date.now()) codes.delete(k)
@@ -726,15 +751,34 @@ async function api(req, res) {
     cookie('', 0)
     return snapshot(null)
   }
+  // The trusted proxy appends the client address after any client-supplied values.
+  const ip =
+    (env.TRUST_PROXY === '1' &&
+      String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) ||
+    req.socket.remoteAddress
+  if (b.op === 'chat') {
+    const u = user()
+    rate(u ? 'chat:user:' + u.id : 'chat:ip:' + ip, u ? 30 : 20, 3600000)
+    const controller = new AbortController()
+    // A complete request body can close normally while the response is pending.
+    const disconnect = () => {
+      if (!req.complete || res.destroyed) controller.abort()
+    }
+    req.once('close', disconnect)
+    res.once('close', disconnect)
+    try {
+      disconnect()
+      controller.signal.throwIfAborted()
+      return await chat(b, allEvents(), !!u, controller.signal, liveChat)
+    } finally {
+      req.off('close', disconnect)
+      res.off('close', disconnect)
+    }
+  }
   if (b.op === 'otp' || b.op === 'verify') {
     const { column, identifier } = signInIdentifier(b)
     const now = Date.now()
     if (b.op === 'otp') {
-      // The trusted proxy appends the client address after any client-supplied values.
-      const ip =
-        (env.TRUST_PROXY === '1' &&
-          String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) ||
-        req.socket.remoteAddress
       rate('ip' + ip, 40, 900000)
       const previous = codes.get(identifier)
       check(

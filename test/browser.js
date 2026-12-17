@@ -7,6 +7,7 @@ const server = spawn(process.execPath, ['server.js'], {
   env: {
     ...process.env,
     NODE_ENV: 'test',
+    AI_MODE: 'simulated',
     PORT: '4421',
     DB_PATH: ':memory:',
     SMTP_HOST: '',
@@ -47,6 +48,66 @@ async function auth(p, { email, phone }) {
 try {
   const a = await setup(1360),
     b = await setup(390)
+  await b.setViewportSize({ width: 320, height: 568 })
+  await b.getByRole('button', { name: 'Filters' }).click({ trial: true })
+  await b.getByRole('button', { name: 'Ask Hustly' }).click({ trial: true })
+  await b.setViewportSize({ width: 390, height: 850 })
+  await click(a, 'Ask Hustly')
+  const input = a.getByLabel('Message Hustly')
+  assert.equal(
+    await input.evaluate((el) => el === document.activeElement),
+    true,
+  )
+  await input.fill('Where can I filter competitions?')
+  await input.press('Enter')
+  const filters = a.locator('[data-guide="Filters"]')
+  await a.getByRole('button', { name: 'Show me · Filters' }).waitFor()
+  await filters.evaluate(node => node.setAttribute('aria-disabled', 'true'))
+  await click(a, 'Show me · Filters')
+  await a.getByRole('alert').getByText(/unavailable/).waitFor()
+  assert.equal(await a.locator('.guide-highlight').count(), 0)
+  await filters.evaluate(node => node.removeAttribute('aria-disabled'))
+  await click(a, 'Show me · Filters')
+  await a.locator('[data-guide="Filters"].guide-highlight').waitFor()
+  assert.equal(await a.getByRole('dialog').count(), 0)
+  await click(a, 'Back to chat')
+  await click(a, 'New chat')
+  await a
+    .getByRole('button', { name: 'Which events can I enter solo?' })
+    .waitFor()
+  await input.fill('I want to find events that does not need coding')
+  await input.press('Enter')
+  const choices = a.locator('.guide-choice')
+  await choices.nth(2).waitFor()
+  assert.deepEqual(await choices.locator('strong').allTextContents(), [
+    'Future Forms',
+    'Capital Case Cup',
+    'Street Eats Pitch',
+  ])
+  assert.equal(await choices.locator('span span').count(), 3)
+  assert.equal(await a.locator('.guide-suggestions').count(), 0)
+  await click(a, 'View Capital Case Cup')
+  await a.locator('[data-guide="Create team"].guide-highlight').waitFor()
+  await click(a, 'Back to chat')
+  assert.equal(await a.locator('.guide-suggestions').count(), 0)
+  await click(a, 'Show me · Create team')
+  await click(a, 'Close')
+  await click(a, 'Ask Hustly')
+  await click(a, 'View 3 in Explore')
+  await a.getByText('Hustly guide picks').waitFor()
+  assert.equal(await a.locator('article').count(), 3)
+  await click(a, 'Future Forms')
+  await a.locator('[data-guide="Register solo"].guide-highlight').waitFor()
+  await click(a, 'Close')
+  await click(a, 'All competitions')
+  await click(a, 'Ask Hustly')
+  await click(a, 'Show more')
+  await choices.nth(5).waitFor()
+  assert.equal(
+    new Set(await choices.locator('strong').allTextContents()).size,
+    6,
+  )
+  await a.keyboard.press('Escape')
   await click(a, 'Next featured competition')
   await click(a, 'Previous featured competition')
   await click(a, 'View competition')
@@ -58,9 +119,67 @@ try {
   await a.getByText(/Invite code/).waitFor()
   const code = await a.locator('.note b').innerText()
   assert.equal(code.length, 12)
+  await click(a, 'Ask Hustly')
+  await click(a, 'How do I register?')
+  await a.locator('.guide-answer').getByText(/add 1 more member/i).waitFor()
+  assert.equal(await a.locator('.guide-show').count(), 0)
+  await input.fill('When does registration close?')
+  await input.press('Enter')
+  await a.locator('.guide-answer').getByText(/GreenTech Hackathon closes/).waitFor()
+  await click(a, 'New chat')
+  await click(a, 'Close chat')
   await click(a, 'Close')
   await click(a, 'My events')
   await a.getByText('No registrations yet').waitFor()
+  // Simulate a transport that still resolves after cancellation.
+  await a.evaluate(() => {
+    document.querySelector('[data-guide="My teams"]').parentElement.inert = true
+    const original = window.fetch
+    window.fetch = (url, options) => {
+      if (JSON.parse(options?.body || '{}').op !== 'chat') return original(url, options)
+      window.chatSignal = options.signal
+      window.chatControls = JSON.parse(options.body).controls
+      return new Promise(resolve => {
+        window.replyLate = () => resolve(Response.json({ answer: 'Stale answer' }))
+      })
+    }
+    window.restoreFetch = () => { window.fetch = original }
+  })
+  await click(a, 'Ask Hustly')
+  for (const action of ['New chat', 'Saved']) {
+    await input.fill('Pending question')
+    await input.press('Enter')
+    await a.getByText('Thinking…').waitFor()
+    if (action === 'New chat') {
+      assert.ok(await a.evaluate(() => !window.chatControls.includes('My teams')))
+      await a.evaluate(() => { document.querySelector('[data-guide="My teams"]').parentElement.inert = false })
+    }
+    await click(a, action)
+    assert.ok(await a.evaluate(() => window.chatSignal.aborted))
+    await a.evaluate(() => window.replyLate())
+    if (action === 'Saved') await click(a, 'Ask Hustly')
+    await a.getByText('How can I help?').waitFor()
+    assert.equal(await a.locator('.guide-turn').count(), 0)
+  }
+  await a.evaluate(() => window.restoreFetch())
+  await click(a, 'Close chat')
+  await b.emulateMedia({ reducedMotion: 'reduce' })
+  await click(b, 'Ask Hustly')
+  await click(b, 'Which events can I enter solo?')
+  await click(b, 'View Future Forms')
+  await b.locator('[data-guide="Register solo"].guide-highlight').waitFor()
+  await click(b, 'Back to chat')
+  assert.equal(await b.locator('.guide-suggestions').count(), 0)
+  await click(b, 'Show me · Sign in to register solo')
+  await b.locator('[data-guide="Register solo"].guide-highlight').waitFor()
+  await click(b, 'Back to chat')
+  await b.keyboard.press('Escape')
+  await b
+    .getByRole('dialog')
+    .getByText('Future Forms', { exact: true })
+    .waitFor()
+  await click(b, 'Close')
+  await b.evaluate(() => window.scrollTo(0, 0))
   await click(b, 'View competition')
   await click(b, 'Join a team')
   await auth(b, { phone: '0912345678' })
@@ -117,12 +236,19 @@ try {
   await click(a, 'Close')
   await click(a, 'My events')
   assert.equal(await a.locator('article').count(), 1)
+  await click(b, 'Organize')
+  await click(b, 'Ask Hustly')
+  await click(b, 'How do I host a competition?')
+  await click(b, 'Show me · New competition')
+  await b.locator('[data-guide="New competition"].guide-highlight').waitFor()
   await click(b, 'My account')
   await click(b, 'Sign out')
+  await click(b, 'Ask Hustly')
+  assert.equal(await b.locator('.guide-turn').count(), 0)
   await b.getByRole('button', { name: 'Get started' }).waitFor()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS desktop + mobile: OTP, resume, invite, roster, registration, project, preferences, filters, bookmarks, isolation, logout',
+    'PASS desktop + mobile: OTP, resume, invite, roster, registration, project, preferences, filters, bookmarks, guide chat and pointing, isolation, logout',
   )
 } finally {
   await browser.close()
