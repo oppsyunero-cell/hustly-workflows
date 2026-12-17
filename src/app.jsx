@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Guide } from './Guide.jsx'
+import { Guide, summary } from './Guide.jsx'
 import { createRoot } from 'react-dom/client'
 import * as D from '@radix-ui/react-dialog'
 import * as A from '@radix-ui/react-alert-dialog'
@@ -184,6 +184,7 @@ function Card({
   t,
   pending,
   matched,
+  recommended,
   teams,
 }) {
   const Icon = categories[e.type]
@@ -250,6 +251,7 @@ function Card({
         <p className="text-sm text-slate-500 mt-1">
           {teams ? e.title : t ? t.name : e.host}
         </p>
+        {recommended && <p className="text-sm mt-2">{summary(e)}</p>}
         {matched && (
           <p className="flex items-center gap-1 text-emerald-700 text-xs mt-2">
             <Sparkles size={14} />
@@ -881,7 +883,10 @@ function Entry({ e, t, d, go, act, err, busy, panel, save }) {
           {e.location}
         </span>
       </div>
-      <p>{e.about}</p>
+      <p>
+        {e.about}
+        {e.noCode && ' No coding required.'}
+      </p>
       <div
         data-guide="Registration deadline"
         tabIndex={-1}
@@ -2119,7 +2124,12 @@ function App() {
     [sort, order] = useState('Recommended'),
     [filters, filter] = useState(initial)
   const [chat, setChat] = useState([])
-  useEffect(() => setChat([]), [d?.user?.id])
+  const [shortlist, setShortlist] = useState(null)
+  const guidePoint = useRef(null)
+  useEffect(() => {
+    setChat([])
+    setShortlist(null)
+  }, [d?.user?.id])
   const input = useRef(null)
   const version = useRef(0)
   async function refresh() {
@@ -2197,6 +2207,7 @@ function App() {
     } else modal(target)
   }
   function clear() {
+    setShortlist(null)
     filter(initial)
     category('All')
     search('')
@@ -2222,6 +2233,14 @@ function App() {
     clear()
     go('')
     window.scrollTo(0, 0)
+    return true
+  }
+  function showPicks(ids) {
+    if (navTo('Explore')) setShortlist(ids)
+  }
+  function openPick(item, from) {
+    guidePoint.current = { id: item.id, from }
+    show(item)
   }
   async function act(data, next = panel) {
     wait(data.op)
@@ -2272,41 +2291,59 @@ function App() {
   const nFilter = Object.keys(initial).filter(
     (k) => filters[k] !== initial[k],
   ).length
-  const list = events
-    .filter((x) => {
-      const t = team(x)
-      if (page === 'My events') return t?.registered
-      if (page === 'My teams') return (t && x.max > 1 && !t.solo) || request(x)
-      if (page === 'Saved') return saved.includes(x.id)
-      return (
-        (cat === 'All' || cat === x.type) &&
-        [x.title, x.type, x.host, x.location]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()) &&
-        (filters.status === 'All events' || open(x)) &&
-        (filters.location === 'Anywhere' || filters.location === x.location) &&
-        (filters.size === 'Any size' ||
-          (filters.size === 'Solo allowed' ? x.min === 1 : x.max > 1)) &&
-        (filters.when === 'Any deadline' ||
-          (open(x) && left(x) <= parseInt(filters.when)))
-      )
-    })
-    .sort((a, b) =>
-      !explore
-        ? (team(a)?.registered ? a.round : a.closes) -
-          (team(b)?.registered ? b.round : b.closes)
-        : sort === 'Deadline'
-          ? a.closes - b.closes
-          : sort === 'Prize pool'
-            ? (b.prize || 0) - (a.prize || 0)
-            : Number(!!match(b)) - Number(!!match(a)),
-    )
+  const picks = explore && shortlist
+  const list = picks
+    ? picks.map((id) => events.find((item) => item.id === id)).filter(Boolean)
+    : events
+        .filter((x) => {
+          const t = team(x)
+          if (page === 'My events') return t?.registered
+          if (page === 'My teams')
+            return (t && x.max > 1 && !t.solo) || request(x)
+          if (page === 'Saved') return saved.includes(x.id)
+          return (
+            (cat === 'All' || cat === x.type) &&
+            [x.title, x.type, x.host, x.location]
+              .join(' ')
+              .toLowerCase()
+              .includes(query.trim().toLowerCase()) &&
+            (filters.status === 'All events' || open(x)) &&
+            (filters.location === 'Anywhere' ||
+              filters.location === x.location) &&
+            (filters.size === 'Any size' ||
+              (filters.size === 'Solo allowed' ? x.min === 1 : x.max > 1)) &&
+            (filters.when === 'Any deadline' ||
+              (open(x) && left(x) <= parseInt(filters.when)))
+          )
+        })
+        .sort((a, b) =>
+          !explore
+            ? (team(a)?.registered ? a.round : a.closes) -
+              (team(b)?.registered ? b.round : b.closes)
+            : sort === 'Deadline'
+              ? a.closes - b.closes
+              : sort === 'Prize pool'
+                ? (b.prize || 0) - (a.prize || 0)
+                : Number(!!match(b)) - Number(!!match(a)),
+        )
   const entry = ['details', 'join', 'create', 'submit'].includes(panel)
   const guide = !['auth', 'signup', 'profile'].includes(panel) && (
     <Guide
       key={user?.id || 'guest'}
-      {...{ api, chat, setChat, page, panel, lid }}
+      {...{
+        api,
+        chat,
+        setChat,
+        page,
+        panel,
+        lid,
+        events,
+        art,
+        openPick,
+        showPicks,
+        guidePoint,
+      }}
+      shortlist={picks || null}
       ai={d.ai}
       event={entry ? e : null}
       listingStatus={
@@ -2394,10 +2431,20 @@ function App() {
           />
         ) : (
           <>
-            {explore && <Banner events={events} show={show} />}
+            {explore && !picks && <Banner events={events} show={show} />}
             <div className="toolbar">
-              <h2>{explore ? 'Explore competitions' : page}</h2>
-              {explore ? (
+              <h2>
+                {picks
+                  ? 'Hustly guide picks'
+                  : explore
+                    ? 'Explore competitions'
+                    : page}
+              </h2>
+              {picks ? (
+                <button className="link" onClick={clear}>
+                  <ArrowLeft /> All competitions
+                </button>
+              ) : explore ? (
                 <div className="actions">
                   <div className="search">
                     <Search />
@@ -2436,7 +2483,11 @@ function App() {
                 </button>
               )}
             </div>
-            {explore ? (
+            {picks ? (
+              <p className="mb-6 text-slate-600">
+                Choose a competition to see its details and your next step.
+              </p>
+            ) : explore ? (
               <div className="filterbar">
                 <div className="cats">
                   {Object.entries(categories).map(([name, Icon]) => (
@@ -2504,7 +2555,8 @@ function App() {
                   teams={page === 'My teams'}
                   saved={saved.includes(x.id)}
                   matched={explore && match(x)}
-                  show={show}
+                  recommended={!!picks}
+                  show={picks ? (item) => openPick(item, null) : show}
                   onSave={save}
                 />
               ))}

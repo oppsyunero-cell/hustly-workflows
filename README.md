@@ -14,7 +14,7 @@ Trợ lý AI cho ban tổ chức: dán mô tả thô → AI soạn tin đăng đ
 
 ## Ask Hustly
 
-Chọn **Ask Hustly** để trò chuyện bằng văn bản ngay trong trang đang xem. Thử hỏi “Which events can I enter solo?” rồi chọn **Show me** để con trỏ chỉ vào cuộc thi. Mở cuộc thi và hỏi tiếp về hạn đăng ký hoặc cách lập đội. Trong **Organize**, trợ lý cũng có thể chỉ cách tạo tin, đăng cuộc thi và sàng lọc bài. Người dùng tự bấm nút và xác nhận mọi thao tác.
+Chọn **Ask Hustly** để trò chuyện bằng văn bản ngay trong trang đang xem. Thử hỏi “I want to find events that does not need coding”. Trợ lý gợi ý tối đa ba cuộc thi còn hạn kèm mô tả ngắn. Chọn một cuộc thi để xem bước tiếp theo, **View 3 in Explore** để so sánh, hoặc **Show more** để xem thêm. Hỏi tiếp “Only online” hoặc “Which ones can I enter solo?” để thu hẹp kết quả. Những tìm kiếm phổ biến dùng trực tiếp dữ liệu của danh mục. Trong **Organize**, trợ lý cũng có thể chỉ cách tạo tin, đăng cuộc thi và sàng lọc bài. Người dùng tự bấm nút và xác nhận mọi thao tác.
 
 - Khách có thể hỏi mà không cần đăng nhập. Giới hạn 30 yêu cầu mỗi giờ cho mỗi địa chỉ IP và 600 ký tự mỗi tin nhắn. Bật `TRUST_PROXY=1` chỉ khi proxy tin cậy nối IP của khách vào cuối `X-Forwarded-For`.
 - Dùng chung khóa và chế độ AI ở trên. Khi dùng AI trực tuyến, máy chủ gửi câu hỏi, tối đa bốn lượt hỏi đáp gần nhất, tên màn hình, trạng thái đăng nhập, các điều khiển được phép và thông tin cuộc thi công khai. Không chụp màn hình, đọc giá trị trong biểu mẫu hay truy cập micro. Không nhập mã xác minh, mã mời hoặc dữ liệu riêng tư vào chat.
