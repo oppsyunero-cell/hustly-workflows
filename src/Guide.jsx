@@ -1,3 +1,4 @@
+import { estimate } from '../contest-metrics.js'
 import { nextSteps } from '../guide-steps.js'
 import { Recruiting } from './Recruiting.jsx'
 import {
@@ -212,38 +213,53 @@ export function summary(event) {
     : sentence
 }
 
-function Choices({ items, art, select, compare, more, annotations }) {
+function Choices({
+  items,
+  art,
+  select,
+  compare,
+  more,
+  annotations,
+  evidence,
+  picks,
+}) {
   if (!items.length) return <p>These listings are no longer available.</p>
   if (!select) return <p>{items.map((item) => item.title).join(' · ')}</p>
   return (
     <div className="guide-choices">
-      {items.map((item, index) => (
-        <button
-          key={item.id}
-          type="button"
-          className="guide-choice"
-          aria-label={'View ' + item.title}
-          onClick={(ev) =>
-            select(item, ev.currentTarget.getBoundingClientRect())
-          }
-        >
-          <img alt="" src={art(item)} />
-          <span>
-            <strong>{item.title}</strong>
-            {annotations?.[index] && <small>{annotations[index]}</small>}
-            <span>{summary(item)}</span>
-            <small>
-              {item.location} ·{' '}
-              {item.max === 1
-                ? 'Solo'
-                : item.min === 1
-                  ? 'Solo or team'
-                  : item.min + '–' + item.max + ' people'}
-            </small>
-          </span>
-          <ArrowUpRight />
-        </button>
-      ))}
+      {items.map((item) => {
+        const index = picks.indexOf(item.id)
+        const field = evidence && estimate(item)
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className="guide-choice"
+            aria-label={'View ' + item.title}
+            onClick={(ev) =>
+              select(item, ev.currentTarget.getBoundingClientRect())
+            }
+          >
+            <img alt="" src={art(item)} />
+            <span>
+              <strong>{item.title}</strong>
+              {annotations?.[index] && <small>{annotations[index]}</small>}
+              <span>{evidence?.[index] || summary(item)}</span>
+              <small>
+                {field ? field.level + ' difficulty (est.)' : item.location} ·{' '}
+                {field
+                  ? item.location
+                  : item.max === 1
+                    ? 'Solo'
+                    : item.min === 1
+                      ? 'Solo or team'
+                      : item.min + '–' + item.max + ' people'}
+              </small>
+            </span>
+            <ArrowUpRight />
+          </button>
+        )
+      })}
       {(compare || more) && (
         <div className="guide-actions">
           {compare && (
@@ -666,6 +682,7 @@ export function Guide({
                   search: results,
                   hasMore,
                   annotations,
+                  evidence,
                 },
                 i,
               ) => (
@@ -683,6 +700,8 @@ export function Guide({
                         .map((id) => events.find((e) => e.id === id))
                         .filter(Boolean)}
                       annotations={annotations}
+                      picks={results.picks}
+                      evidence={evidence}
                       art={art}
                       select={browsing ? select : null}
                       compare={

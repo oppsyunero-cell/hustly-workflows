@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ask Hustly · Contest simulations</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0b0a20;
+      color: #faf8ff;
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1120px;
+      margin: auto;
+      padding: 46px 28px;
+    }
+    p {
+      margin: 8px 0 16px;
+      color: #d6d5f3;
+      max-width: 80ch;
+    }
+    h1 {
+      font-size: clamp(29px, 5vw, 46px);
+      line-height: 1.1;
+      letter-spacing: -0.045em;
+      margin: 12px 0 15px;
+    }
+    h2 {
+      font-size: 22px;
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+    }
+    header {
+      padding-bottom: 16px;
+    }
+    header strong,
+    small {
+      color: #6af6e5;
+      font-weight: 650;
+    }
+    small {
+      font-size: 13px;
+    }
+    #status {
+      float: right;
+    }
+    nav,
+    .pager {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      min-width: 0;
+      border: 1px solid #4c4a75;
+      color: inherit;
+      background: #191737;
+      border-radius: 12px;
+      padding: 10px 14px;
+      cursor: pointer;
+    }
+    input {
+      flex: 1 1 290px;
+      cursor: text;
+    }
+    input::placeholder {
+      color: #b5b4d1;
+    }
+    select {
+      flex: 1 1 175px;
+    }
+    button:hover,
+    select:hover,
+    button[aria-current='true'] {
+      background: #252551;
+      border-color: #6af6e5;
+    }
+    button:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    output {
+      display: block;
+      margin: 15px 0;
+      font-size: 14px;
+      color: #bbb9de;
+    }
+    section {
+      display: grid;
+      grid-template-columns: minmax(220px, 32%) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    #questions {
+      display: grid;
+      gap: 6px;
+      max-height: 720px;
+      overflow: auto;
+      padding-right: 6px;
+      scrollbar-color: #555083 #151532;
+    }
+    #questions button {
+      display: grid;
+      gap: 6px;
+      text-align: left;
+      width: 100%;
+      font-size: 14px;
+      padding: 12px;
+    }
+    article {
+      min-width: 0;
+      border: 1px solid #464475;
+      background: #19173b;
+      border-radius: 20px;
+      padding: 22px;
+    }
+    .pager {
+      justify-content: space-between;
+    }
+    .pager button {
+      padding: 4px 13px;
+    }
+    .pick {
+      display: flex;
+      gap: 12px;
+      align-items: baseline;
+      padding: 12px 0;
+      border-top: 1px solid #383758;
+    }
+    .pick span {
+      display: block;
+      color: #cccbe5;
+      font-size: 14px;
+    }
+    .pick b {
+      color: #6af6e5;
+    }
+    details {
+      margin-top: 14px;
+    }
+    summary {
+      cursor: pointer;
+      color: #a6cfff;
+      font-weight: 600;
+    }
+    .table {
+      overflow: auto;
+      max-height: 440px;
+      scrollbar-color: #555083 #151532;
+    }
+    table {
+      border-collapse: collapse;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    td,
+    th {
+      padding: 8px;
+      border-bottom: 1px solid #383758;
+      text-align: right;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #252551;
+      color: #dbddff;
+    }
+    tr.match {
+      color: #6af6e5;
+    }
+    footer {
+      font-size: 13px;
+      margin-top: 28px;
+      color: #b7b4d9;
+    }
+    @media (max-width: 730px) {
+      main {
+        padding: 22px 14px;
+      }
+      section {
+        grid-template-columns: 1fr;
+      }
+      #questions {
+        max-height: 155px;
+      }
+      article {
+        padding: 15px;
+      }
+      #status {
+        float: none;
+        display: block;
+        margin: 6px 0;
+      }
+      h2 {
+        font-size: 19px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <strong>Hustly / Guide review</strong><small id="status"></small>
+      <h1>Which contests are worth entering?</h1>
+      <p>
+        Explore 100 questions in 10 contexts each. Every case has its own fictional contest data.
+        Select a question to check the answer against the competitors, paid places and prize pools
+        behind it.
+      </p>
+    </header>
+    <nav>
+      <input
+        type="search"
+        id="query"
+        aria-label="Search questions"
+        placeholder="Search questions or event names"
+      />
+      <select id="goal" aria-label="Ranking goal">
+        <option value="">All ranking goals</option>
+      </select>
+      <select id="scope" aria-label="Context">
+        <option value="">All contexts</option>
+      </select>
+    </nav>
+    <output id="count" aria-live="polite"></output>
+    <section>
+      <div id="questions" aria-label="Questions"></div>
+      <article id="result" aria-live="polite"></article>
+    </section>
+    <footer>
+      Offline replay with simulated AI. All amounts are USD. Entries count teams and solo
+      submissions once. Experience is the share of entries that include a prior finalist. Difficulty
+      is estimated from entries per paid place multiplied by 1 plus the experienced fraction. Scores
+      up to 10 are low, up to 25 are moderate, and higher scores are high. The balance ranking
+      divides pool size by this score. These estimates do not predict individual earnings.
+    </footer>
+  </main>
+  <script>
+    const { catalog, records } = '__CONTEST_DATA__'
+    const goals = {
+      high: 'Largest pool',
+      low: 'Smallest pool',
+      easy: 'Easier field',
+      hard: 'Harder field',
+      few: 'Fewest competitors',
+      many: 'Most competitors',
+      novice: 'Fewer prior finalists',
+      expert: 'More prior finalists',
+      awards: 'Most awards',
+      value: 'Prize vs. difficulty',
+    }
+    const byId = (id) => document.getElementById(id)
+    const add = (parent, tag, text) => {
+      const el = document.createElement(tag)
+      el.textContent = text
+      parent.append(el)
+      return el
+    }
+    for (const [value, label] of Object.entries(goals)) byId('goal').add(new Option(label, value))
+    for (const c of new Set(records.map((r) => r.context))) byId('scope').add(new Option(c, c))
+    const names = (ids) => ids.map((id) => catalog[id].title).join(' · ')
+    const fmt = (n) => n.toLocaleString('en-US')
+    byId('status').textContent =
+      fmt(records.filter((r) => r.passed).length) +
+      ' / ' +
+      fmt(records.length) +
+      ' rankings matched'
+    const list = byId('questions'),
+      result = byId('result')
+    let visible = [],
+      active
+    function select(i) {
+      const row = visible[i]
+      result.replaceChildren()
+      if (!row) {
+        add(result, 'p', 'Try a different question or filter.')
+        return
+      }
+      active?.removeAttribute('aria-current')
+      active = list.children[i]
+      active.setAttribute('aria-current', 'true')
+      const bar = add(result, 'div', '')
+      bar.className = 'pager'
+      add(bar, 'small', 'Case ' + row.seed + ' · ' + (row.passed ? 'Matched' : 'Check ranking'))
+      for (const [label, j] of [
+        ['Previous', i - 1],
+        ['Next', i + 1],
+      ]) {
+        const button = add(bar, 'button', label)
+        button.disabled = !visible[j]
+        button.onclick = () => {
+          select(j)
+          list.scrollTop = active.offsetTop - list.firstChild.offsetTop
+        }
+      }
+      add(result, 'h2', row.question)
+      if (row.previous) add(result, 'p', 'Earlier picks · ' + names(row.previous))
+      add(result, 'p', row.answer)
+      row.picks.forEach((id, index) => {
+        const el = add(result, 'div', '')
+        el.className = 'pick'
+        add(el, 'b', index + 1)
+        const body = add(el, 'div', '')
+        add(body, 'strong', catalog[id].title)
+        add(
+          body,
+          'span',
+          row.annotations[index] + ' · ' + row.fields.find((x) => x[0] === id)[6] + ' difficulty',
+        )
+        add(body, 'span', row.evidence[index])
+      })
+      const details = add(result, 'details', '')
+      add(details, 'summary', 'Inspect the dataset and expected order')
+      add(details, 'p', 'Expected · ' + (names(row.expected) || 'No matches'))
+      const wrap = add(details, 'div', '')
+      wrap.className = 'table'
+      const table = add(wrap, 'table', '')
+      const head = add(table, 'tr', '')
+      for (const name of [
+        'Event',
+        'Pool',
+        'People',
+        'Entries',
+        'Awards',
+        'Prior finalists',
+        'Est. difficulty',
+        'Category',
+        'Location',
+        'Team size',
+        'No code',
+      ])
+        add(head, 'th', name)
+      for (const [id, prize, people, entries, places, exp, level] of row.fields) {
+        const e = catalog[id],
+          tr = add(table, 'tr', '')
+        if (row.picks.includes(id)) tr.className = 'match'
+        for (const value of [
+          e.title + (e.closed ? ' (closed)' : ''),
+          '$' + fmt(prize),
+          people,
+          entries,
+          places,
+          exp + '%',
+          level,
+          e.type,
+          e.location,
+          e.min + '–' + e.max,
+          e.noCode ? 'Yes' : 'Unconfirmed',
+        ])
+          add(tr, 'td', value)
+      }
+    }
+    function filter() {
+      const query = byId('query').value.trim().toLowerCase(),
+        goal = byId('goal').value,
+        scope = byId('scope').value
+      visible = records.filter(
+        (r) =>
+          (!goal || goal === r.goal) &&
+          (!scope || scope === r.context) &&
+          (r.question + ' ' + names(r.picks)).toLowerCase().includes(query),
+      )
+      byId('count').textContent = fmt(visible.length) + ' of ' + fmt(records.length) + ' cases'
+      list.replaceChildren()
+      visible.forEach((r, i) => {
+        const btn = add(list, 'button', '')
+        add(btn, 'small', goals[r.goal] + ' · ' + r.context)
+        add(btn, 'span', r.question)
+        btn.onclick = () => select(i)
+      })
+      list.scrollTop = 0
+      select(0)
+    }
+    document.querySelector('nav').addEventListener('input', filter)
+    filter()
+  </script>
+</html>

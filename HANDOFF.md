@@ -1,10 +1,10 @@
 # Ask Hustly teammate handoff
 
-**First task** — Bring captain recruitment into the current dark theme on a review branch. Open a pull request against `main` with mobile and desktop screenshots of the three recommendations and a pending invitation. Include the test results and any remaining issues.
+**Ready for review.** The integration branch brings captain recommendations, private and public invitations, and contest comparisons into the dark theme. Check the three flows below before release.
 
-[Try the demo](https://ask-hustly.onrender.com/) · [See the mobile reference](docs/captain-matches-mobile.png) · [Jump to integration steps](#integrate-with-main)
+[Team demo target](https://hustly-organizer-ai.onrender.com/) · [Prize comparison](docs/prize-guide-mobile.png) · [Captain reference](docs/captain-matches-mobile.png) · [Release checks](#release-checks)
 
-The last verified demo build was [`f5bc9a2`](https://github.com/oppsyunero-cell/hustly-workflows/commit/f5bc9a25b3511578dbc1e98252c27ba71b345bab) on `feat/ask-hustly`. It includes event recommendations, teammate matching, private invite codes and captain invitations. The dark theme, new logo and organizer AI limits are on `main`.
+Use the team's `hustly-organizer-ai` service for future releases. The deployed revision and automatic deployment setting still need verification in the Render workspace that owns this service. Check the linked repository, branch and live commit there. A pull request alone does not publish a release.
 
 **Use fictional details only.** The demo shows sign-in codes on screen. Anyone can sign in as any address, and hosted data can reset. Keep keys, codes, private chat and account data out of GitHub and screenshots.
 
@@ -13,7 +13,7 @@ The last verified demo build was [`f5bc9a2`](https://github.com/oppsyunero-cell/
 Use Node.js 26.14.0 from [.node-version](.node-version) and npm. In a new folder, run the following commands.
 
 ```sh
-git clone --branch feat/ask-hustly https://github.com/oppsyunero-cell/hustly-workflows.git
+git clone --branch integrate/ask-hustly-contests https://github.com/oppsyunero-cell/hustly-workflows.git
 cd hustly-workflows
 npm ci --include=dev
 npm run build
@@ -28,6 +28,26 @@ DB_PATH=:memory:
 ```
 
 Run `npm start` and open [127.0.0.1:4173](http://127.0.0.1:4173). Choose **Get started**, enter `captain@example.test`, click **Get test code** and enter the on-screen code. Restarting the server clears this in-memory demo.
+
+## Compare contests as a guest
+
+Start a new chat on Explore. A fresh local demo should give these results.
+
+| Question | Expected behavior |
+| --- | --- |
+| “Which one gives easy payout money?” | Paper Trails, City Voices and Street Eats Pitch. Paper Trails has 24 entries for 4 awards and 8% prior finalists. |
+| “Which of these pays the most?” | Street Eats Pitch moves to first place. The guide keeps the same three contests. |
+| “How difficult is GreenTech Hackathon?” | High estimated difficulty. The demo has 600 entries for 8 awards and 68% prior finalists. |
+| “What has a large prize pool but low competition?” | Climate Data Sprint leads on the ratio of pool size to estimated difficulty. |
+| “Which contest has the smallest prize pool?” | City Voices has the smallest demo USD pool. Compare VND pools separately. |
+
+Choose **View 3 in Explore**, expand a difficulty estimate, then open the event. Check that the figures agree and that the guide highlights the next registration step. Use **New chat** for a fresh comparison.
+
+[events.js](events.js) supplies fictional counts for 18 sample competitions. Each team or solo entry competes once. Prior finalist share is a proxy for experience. An entry counts if at least one person has reached a previous final. Real organizer and external listings receive no simulated opponent data.
+
+[contest-metrics.js](contest-metrics.js) computes difficulty as entries per paid place multiplied by one plus the fraction of entries with a prior finalist. Scores up to 10 are low, up to 25 are moderate, and higher scores are high. The thresholds and the weight on experience are demo assumptions. The score measures competitive pressure. It cannot predict project workload or a person’s probability of winning. Prize pools are totals across all awards.
+
+[contest-coach.js](contest-coach.js) uses the requested sort and current event data. The balance option divides each pool by its difficulty score. Money rankings group currencies and compare amounts within a currency. Small, midrange and large refer to thirds of the open catalog for that currency. Equal amounts stay together. At least three distinct amounts are needed to assign a band. Ask for USD or VND to restrict the group. Without enough evidence for a difficulty ranking, the guide can return fewer than three results.
 
 ## Check the captain experience
 
@@ -45,29 +65,20 @@ For a two-person check, open a private window as `member@example.test`. In the s
 | “I need teammates for GreenTech Hackathon” | With the same three preferences, **Canopy Lab** leads the demo teams. Try **Request to join → Simulate approval** with a fresh account. |
 | “What skills do I need?” or “Which one gives easy payout money?” | Check answers against the listing. Prize pools are distinct from individual payouts. The guide should never promise winnings. |
 
-## Integrate with main
+## Release checks
 
-Start from a clean checkout. This creates a separate local branch. The trial merge used [`343546a`](https://github.com/oppsyunero-cell/hustly-workflows/commit/343546a) on `main`. Check for newer changes before resolving conflicts.
-
-```sh
-git fetch origin
-git switch -c integrate/ask-hustly origin/main
-git merge --no-commit origin/feat/ask-hustly
-git status --short
-```
-
-1. Resolve [src/style.css](src/style.css) first. Keep the dark theme variables and `@source "./Guide.jsx";` from `main`. Keep `@import './invitations.css';` with the other imports and `@source "./Invitations.jsx";` with the other sources.
-2. Run `npm run build` to regenerate the two conflicted bundles, `public/app.js` and `public/style.css`. Stage the files with `git add src/style.css public/app.js public/style.css`. Review `git status` and `git diff --cached --check`.
-3. Check the cards, selected matches, pending state and invitation inbox at 390px and desktop widths. The recruitment rules in [src/guide.css](src/guide.css) and [src/invitations.css](src/invitations.css) still use light-theme colors. Adjust contrast with the theme variables, rebuild and stage any changes.
-4. Run the checks below. After review, commit the integration on your branch and push it for a pull request. Keep the Render demo on its current build until the team decides to release.
+These checks use simulated AI. The browser run needs Chrome. The SMTP tests use an IPv4 loopback inbox. The Cloud runs used local Chromium and IPv4 for that inbox.
 
 ```sh
-node --test test/guest-scenarios.test.js test/team-scenarios.test.js test/guide-intents.test.js
+npm run build
 npm test
 npm run browser
+node scripts/contest-report.js contest-review.html
 ```
 
-The browser check expects Google Chrome. The full suite uses a local SMTP test server on IPv4 loopback. The handoff run used Chromium and forced IPv4 for that test server. The feature branch passed 243 tests. The temporary combined build passed 246, including the additional organizer checks. Both passed the desktop and mobile browser flow. These checks use simulated AI. Review visual contrast separately.
+Open `contest-review.html` locally. Search by question or recommended event, filter by goal and context, then inspect the dataset and expected order. The report comes from [1,000 reproducible cases](scenarios/contests.js) covering 100 base questions in ten contexts with different entry counts, prize pools, award counts and experience. One case intentionally has no eligible options. These are regression tests used to refine the guide. They are separate from the classifier’s training examples.
+
+For deployment, verify that the approved commit is live on the team demo. Try the first two questions above in a fresh chat and check the invitation flow using fictional accounts. Do not publish to the earlier standalone demo.
 
 ## Improve the guide
 

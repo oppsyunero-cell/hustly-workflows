@@ -151,7 +151,7 @@ export const guestScenarios = [
   }),
 
   // Prize pool is not expected income. Keep currencies separate and identify fixtures.
-  scenario('payout', 'Which one gives easy payout money?', 'past L1 L2 market', { terms: [uncertain], count: 3 }),
+  scenario('payout', 'Which one gives easy payout money?', 'past L1 L2 market paper green', { terms: [uncertain, /entries per award/], picks: ['paper', 'market', 'green'], count: 3 }),
   scenario('payout', 'Do I get paid just for participating?', 'L1 paper', { terms: [uncertain] }, org),
   scenario('payout', 'Is the prize money guaranteed if I win my first round?', 'L2 voices', { terms: [uncertain] }, org),
   scenario(

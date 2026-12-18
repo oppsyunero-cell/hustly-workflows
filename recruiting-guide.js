@@ -89,7 +89,7 @@ function ask(state, team, data) {
       team.name +
       '. ' +
       (partial
-        ? 'Some are partial matches. Green shows where they fit.'
+        ? 'Some are partial matches. Matching preferences are highlighted.'
         : 'They’ll join only if they accept.')
   return { answer, pairing }
 }

@@ -287,6 +287,23 @@ try {
     await input.press('Enter')
   }
   await click(seeker, 'Ask Hustly')
+  await ask('Which one gives easy payout money?')
+  const ranked = log.locator('.guide-turn').last()
+  await ranked.locator('.guide-choice').nth(2).waitFor()
+  assert.deepEqual(await ranked.locator('.guide-choice strong').allTextContents(), [
+    'Paper Trails', 'City Voices', 'Street Eats Pitch',
+  ])
+  await ranked.getByText(/24 entries.*4 awards/).waitFor()
+  await ask('Which of these pays the most?')
+  await ranked.getByText(/Largest prize pools/).waitFor()
+  assert.equal(await ranked.locator('.guide-choice strong').first().innerText(), 'Street Eats Pitch')
+  await click(seeker, 'View 3 in Explore')
+  const detail = seeker.locator('article .contest-field').first()
+  await detail.locator('summary').click()
+  await detail.getByText(/78 people are competing/).waitFor()
+  await click(seeker, 'All competitions')
+  await click(seeker, 'Ask Hustly')
+  await click(seeker, 'New chat')
   await click(seeker, 'How do I join a team?')
   await click(log, 'Team up with friends')
   await log.getByText(/share the invite code privately/).waitFor()

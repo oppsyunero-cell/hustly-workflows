@@ -1,6 +1,6 @@
 # Hustly · Competition workspace
 
-[Bàn giao Ask Hustly cho đồng đội](HANDOFF.md) · Hướng dẫn chạy thử, mời thành viên, kiểm tra 160 tình huống và tích hợp với giao diện mới trên `main`.
+[Bàn giao Ask Hustly cho đồng đội](HANDOFF.md) · Hướng dẫn chạy thử, mời thành viên, kiểm tra 160 tình huống trợ lý và 1.000 tình huống xếp hạng cuộc thi.
 
 Bản web độc lập phục vụ thử nghiệm quy trình đăng ký. [Báo cáo khảo sát](AUDIT.md) và [bằng chứng công khai](workflow-evidence.json) mô tả trang gốc. Bản mới không kết nối vào tài khoản hay hệ thống sản xuất của Hustly Space.
 
@@ -55,6 +55,13 @@ Dùng Node.js 24.10 trở lên. Bản này đã được kiểm tra trên Window
 3. Chỉ khi bấm **Invite** mới có lời mời trong ứng dụng. Lời mời không giữ chỗ. Với hồ sơ **Demo**, chọn **Manage invitations**, sau đó **Simulate acceptance**. Trước khi đăng ký, dùng **Remove demo member** để thử lại. Có 15 ứng viên giả lập khi bật chế độ dữ liệu mẫu và không dùng SMTP.
 4. Để thử với hai tài khoản, dùng tài khoản thứ hai mở cùng cuộc thi, chọn **Join a team** → **Get invitations**. Xem lại và bấm **Enable invitations** để chia sẻ tên hiển thị và lựa chọn với trưởng đội đang tuyển cho cuộc thi này. Làm mới trang của trưởng đội và tìm lại. Tài khoản thứ hai có thể nhận hoặc từ chối trong **My teams**. **Stop invitations** ẩn hồ sơ và hủy các lời mời đang chờ cho cuộc thi đó.
 5. Mời bạn bè ngoài nền tảng bằng **Copy** và gửi mã riêng như trước. Hustly không tự gửi email mời.
+
+### So sánh giải thưởng và độ khó
+
+- Thử hỏi “Which one gives easy payout money?” rồi “Which of these pays the most?”. Xem ba lựa chọn trong **View 3 in Explore**. Mở từng mục **Demo estimate** để xem số người, số bài dự thi, số giải và tỷ lệ bài có thành viên từng vào chung kết.
+- Với 18 cuộc thi giả lập, độ khó tăng khi có nhiều bài hơn cho mỗi giải hoặc khi nhiều đối thủ đã vào chung kết. Mỗi đội tính một bài. Dữ liệu mẫu không áp dụng cho tin do ban tổ chức đăng. Tổng giải thưởng được so sánh trong cùng loại tiền tệ. Kết quả chỉ mang tính tham khảo, không bảo đảm trúng giải.
+- Chạy `node scripts/contest-report.js contest-review.html`, sau đó mở tệp HTML để tra cứu 1.000 câu hỏi, câu trả lời và bộ dữ liệu. Xem [công thức và cách kiểm thử](HANDOFF.md#compare-contests-as-a-guest).
+- Bản demo chung của nhóm dùng [hustly-organizer-ai.onrender.com](https://hustly-organizer-ai.onrender.com/). Kiểm tra phiên bản đang chạy trong Render trước khi phát hành.
 
 ### Cải thiện câu trả lời
 

@@ -1,5 +1,7 @@
+import { amount, contestAdvice, poolBand, isDemo as demo } from './contest-coach.js'
+
 // Shared with provider-backed answers. The local paths below use only published event data.
-export const guestGuidance = `Suggest practical skills from the task, without inventing prerequisites or judging rules. For beginners, explain what they could make first. A prize pool is a total, never a guaranteed payment or a measure of winning odds. Demo prizes are fictional. Keep currencies separate. Refer fees, award splits and payment terms to the official organizer. Warn against paying to claim a prize.`
+export const guestGuidance = `Suggest practical skills from the task, without inventing prerequisites or judging rules. For beginners, explain what they could make first. A prize pool is a total, never a guaranteed payment or a measure of winning odds. Demo prizes are fictional. Keep currencies separate. For demo fields, estimate relative difficulty from entries per paid place and the percentage with prior finalists. Always label simulated figures. Never invent missing counts or personal odds. Refer fees, award splits and payment terms to the official organizer. Warn against paying to claim a prize.`
 
 // These are practice suggestions, never requirements. Match the actual brief before its category.
 const practice = [
@@ -27,18 +29,6 @@ function skills(e) {
   )
 }
 
-const demo = (e) => (!e.org && !e.external) || /fictional demo/i.test(e.about)
-const amount = (e) => e.prize.toLocaleString('en-US') + ' ' + (e.currency || 'USD')
-
-// A large nominal value in VND cannot be compared directly with a dollar amount.
-// Surface one leader per currency first, then fill the remaining slots within each group.
-function prizes(events) {
-  const funded = events.filter((e) => e.prize > 0)
-  const groups = Object.values(Object.groupBy(funded, (e) => e.currency || 'USD'))
-  for (const group of groups) group.sort((a, b) => b.prize - a.prize)
-  return [...groups.map((group) => group.shift()), ...groups.flat()].slice(0, 3)
-}
-
 function starterPicks(events) {
   const ranked = events
     .filter((e) => !e.external)
@@ -61,7 +51,7 @@ const topics = [
   ['prizes', /\b(prizes?|pay ?outs?|money|cash|winnings?|paid|pays? (?:me|(?:the )?(?:most|best|highest))|odds)\b/],
   ['prizes', /\b(win (?:quickly|easily)|(?:easiest|quickest|fastest) ways? to win|(?:easy|easiest|guaranteed|chances? of) (?:to )?win(?:ning)?)\b/],
   ['judging', /\b(judg(?:es|ed|ing|e)|rubric|scor(?:es?|ed|ing)|evaluation criteria|winners? (?:chosen|selected))\b/],
-  ['eligibility', /\b(eligib\w*|qualify|age limit|minimum age|(?:under|i'm|i am|aged?) \d{1,2}|high school|non[ -]student|students? only|international students?)\b/],
+  ['eligibility', /\b(eligib\w*|qualify|age limit|minimum age|(?:under|i'm|i am|aged?) \d{1,2}(?!\d| (?:competitors|participants|people|entrants))|high school|non[ -]student|students? only|international students?)\b/],
   ['eligibility', /\b(?:need|require|submit|upload) (?:an? )?(?:student )?id\b/],
   ['beginner', /\b(beginners?|newbie|first (?:time|competition|event|contest)|(?:events?|competitions?) to start with|first[ -](?:timers?|try|attempt)|no experience|inexperienced|easy to start|easiest (?:event|competition|contest)|new to (?:this|competitions|hackathons))\b/],
   ['skills', /\b(skills?|prerequisites?|background|experience (?:do|is|required)|what should i (?:know|learn))\b/],
@@ -87,16 +77,20 @@ export function coach({
   previousPicks = [],
   now = Date.now(),
   candidates = events,
+  previousRank,
+  refine,
+  comparison = [],
 }) {
-  const e = current || (/\b(it|this one|that one)\b/i.test(message) ? previousPicks[0] : null)
+  const e = current || (!comparison.length && !/worth it/i.test(message) && /\b(it|this one|that one)\b/i.test(message) ? previousPicks[0] : null)
   // Words in a title (for example Orbit Research Prize) aren't necessarily the question.
-  const q = message
+  let q = message
     .toLowerCase()
     .replaceAll('’', "'")
     .replace(e?.title.toLowerCase() || '', '')
     .trim()
+  for (const item of comparison) q = q.replace(item.title.toLowerCase(), '')
   if (!q || otherTask.test(q)) return
-  if (/\b(?:write|give|show|generate|debug)\b.{0,25}\bcode\b/.test(q) && !/\b(?:have to|need to|must i) write\b/.test(q)) return
+  if (!/\b(?:no|without)[ -]code\b/.test(q) && /\b(?:write|give|show|generate|debug)\b.{0,25}\bcode\b/.test(q) && !/\b(?:have to|need to|must i) write\b/.test(q)) return
 
   const subject = topics.find(([, pattern]) => pattern.test(q))?.[0] || intent
   if (subject === 'eligibility' && !e) return
@@ -112,7 +106,7 @@ export function coach({
       : 'Check the official rules with the organizer.'
   // Only rank for discovery questions, using the same filters as the event search.
   const matches = () => {
-    const subset = previousPicks.length && /\b(these|those|them|which one|of the three)\b/.test(q)
+    const subset = !comparison.length && previousPicks.length && /\b(these|those|them|which one|of the three)\b/.test(q)
     return candidates.filter((item) =>
       item.closes > now && (!subset || previousPicks.some((pick) => pick?.id === item.id)))
   }
@@ -130,13 +124,24 @@ export function coach({
     )
   if (subject === 'fees') return respond('I can’t confirm the entry fee here. ' + check)
 
-  if (subject === 'prizes' || subject === 'payout') {
+  const prizeQuestion = subject === 'prizes' || subject === 'payout'
+  if (!['eligibility', 'judging', 'skills'].includes(subject) && !(prizeQuestion && paymentTerms.test(q))) {
+    const advice = contestAdvice({
+      q, prizeQuestion, previous: previousRank, refine, current: e,
+      matches: matches(), events, now, respond, check,
+    })
+    if (advice) return { ...advice, contest: true }
+  }
+
+  if (prizeQuestion) {
     const warning = 'No payout is guaranteed. '
     const terms = paymentTerms.test(q)
     if (e) {
+      const band = poolBand(e, events, now)
       const total =
         e.prize > 0
-          ? e.title + ' lists a prize pool of ' + amount(e) + '.'
+          ? e.title + ' lists a prize pool of ' + amount(e) + '.' +
+            (band ? ' That’s a ' + band.toLowerCase() + ' pool among open ' + (e.currency || 'USD') + ' contests.' : '')
           : 'No prize pool is confirmed for ' + e.title + '.'
       if (demo(e)) return respond(total + ' This is a demo with no real payout.')
       return respond(
@@ -148,15 +153,7 @@ export function coach({
         warning +
           'Ask the organizer who qualifies, how the prize pool is split and when winners are paid. Demo awards are fictional.',
       )
-    const picks = prizes(matches())
-    if (!picks.length) return respond(warning + 'I couldn’t find an open match with a listed prize pool. ' + check)
-    const disclaimer = picks.some(demo) ? 'Demo prizes are fictional. ' : ''
-    const totals = picks.map((item) => amount(item) + (demo(item) ? ' · Demo' : ''))
-    return respond(
-      warning + disclaimer + 'Prize pools don’t tell us your odds. Check the rules for each award.',
-      picks,
-      totals,
-    )
+    return respond(warning + check)
   }
 
   if (subject === 'judging') {

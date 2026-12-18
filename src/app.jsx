@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { OpenTeams, Preferences } from './Teaming.jsx'
 import { Discoverability, Invitations, Recruit } from './Invitations.jsx'
+import { estimate, fieldSummary } from '../contest-metrics.js'
 import { Guide, summary } from './Guide.jsx'
 import { createRoot } from 'react-dom/client'
 import * as D from '@radix-ui/react-dialog'
@@ -176,6 +177,29 @@ function Banner({ events, show }) {
     </section>
   )
 }
+function ContestField({ event }) {
+  const f = estimate(event)
+  if (!f) return null
+  return (
+    <details className="contest-field">
+      <summary>
+        <ChevronDown size={15} />
+        <strong>{f.level} difficulty</strong> · Demo estimate
+      </summary>
+      <p>{fieldSummary(f)}</p>
+      <p>
+        {f.people.toLocaleString('en-US')} people are competing.
+        Each solo or team entry counts once.
+        There are {Number(f.perPlace.toFixed(1))} entries per paid place.
+      </p>
+      <p>
+        Difficulty rises with entries per award and the share of entries
+        with a past finalist. These fictional figures cannot predict a win.
+      </p>
+    </details>
+  )
+}
+
 function Card({
   explore,
   ai,
@@ -259,6 +283,7 @@ function Card({
           {teams ? e.title : t ? t.name : e.host}
         </p>
         {recommended && <p className="text-sm mt-2">{summary(e)}</p>}
+        {recommended && <ContestField event={e} />}
         {matched && (
           <p className="flex items-center gap-1 text-accent text-xs mt-2">
             <Sparkles size={14} />
@@ -973,6 +998,7 @@ function Entry({
         {e.about}
         {e.noCode && ' No coding required.'}
       </p>
+      <ContestField event={e} />
       <div
         data-guide="Registration deadline"
         tabIndex={-1}
@@ -2472,7 +2498,7 @@ function App() {
             : sort === 'Deadline'
               ? a.closes - b.closes
               : sort === 'Prize pool'
-                ? (b.prize || 0) - (a.prize || 0)
+                ? (a.currency || 'USD').localeCompare(b.currency || 'USD') || (b.prize || 0) - (a.prize || 0)
                 : Number(!!match(b)) - Number(!!match(a)),
         )
   const entry = ['details', 'join', 'create', 'submit'].includes(panel)

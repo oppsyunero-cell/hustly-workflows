@@ -1,6 +1,7 @@
 // The guide can suggest a control. It has no tools for acting on a user's behalf.
 import { z } from 'zod'
 import { teamReply } from './teaming.js'
+import { rankingContext } from './contest-coach.js'
 import { coach, guestGuidance } from './guest-coach.js'
 import { inferIntent } from './guide-intents.js'
 import { nextSteps } from './guide-steps.js'
@@ -9,6 +10,7 @@ import { call, guard, live, today } from './organizer.js'
 // Filters are hints from the chat tab, never authority to fetch a private or closed listing.
 const id = z.string().max(32)
 const searchContext = z.object({
+  ranking: rankingContext.optional(),
   noCode: z.boolean(),
   solo: z.boolean(),
   type: z.string().max(40),
@@ -34,7 +36,7 @@ function discovery(q, previous, events, now, current, intent) {
     ) ||
     /\b(?:do i (?:need|have) to|must i) (?:be a |write )?(?:code|coder|programmer)\b/.test(q) ||
     /\b(?:coding|programming) (?:is )?(?:not required|optional)\b/.test(q)
-  const solo = intent === 'solo' || /\b(?:solo|alone|individual|myself|on my own|without (?:a team|teammates?|partners?))\b/.test(q)
+  const solo = intent === 'solo' || /\b(?:solo|alone|individual(?! (?:entrants|competitors|participants))|myself|on my own|without (?:a team|teammates?|partners?))\b/.test(q)
   const type = categories.find(([pattern]) => pattern.test(q))?.[1]
   const location = ['Online', 'Hanoi', 'Ho Chi Minh City', 'Da Nang'].find((city) =>
     q.includes(city.toLowerCase()),
@@ -90,7 +92,7 @@ function discovery(q, previous, events, now, current, intent) {
       /^(?:(?:show|suggest|recommend|find)(?: me)? )?(?:(?:a|an|some|three|3|open) )*(?:events?|competitions?|contests?)$/.test(request))
   const discoveryQuery = search || eventsRequested || /\b(?:startups?|khoi nghiep)\b/.test(q) ||
     (/\b(?:like|interested|yeu thich)\b/.test(q) && /\b(?:ideas|suggestions|recommendations|goi y)\b/.test(q))
-  return { search, discoveryQuery, filters, candidates, seen, more }
+  return { search, discoveryQuery, filters, candidates, seen, more, refine }
 }
 
 function recommendations({ filters, candidates, seen, more }, suggestions, intro) {
@@ -333,7 +335,7 @@ export async function chat(body, events, signedIn, signal, liveCall = call, clas
   const q = normalize(message).replace(/\bha noi\b/g, 'hanoi')
   if (overridesRules(q)) return refuse(q)
   const titles = titleMatches(events, message)
-  const named = current ? [current] : titles
+  const named = titles.length > 1 ? titles : current ? [current] : titles
   const available = new Map()
   const cards = new Map(events.map((e) => ['event:' + e.id, e]))
   for (const key of keys) {
@@ -370,27 +372,41 @@ export async function chat(body, events, signedIn, signal, liveCall = call, clas
       target, label: target,
     }
   }
-  const options = discovery(q, previous, events, now, named.length, intent)
+  // A title like GreenTech Hackathon must not filter out the other
+  // competition when the visitor compares it with Paper Trails.
+  const comparison = named.length > 1 ? named : []
+  const withoutTitles = titles.reduce((text, e) => text.replace(normalize(e.title), ''), q)
+  const options = discovery(withoutTitles, previous, events, now, named.length, intent)
+  if (comparison.length) {
+    options.candidates = options.candidates.filter(e => comparison.includes(e))
+  }
   const previousPicks = previous?.picks.map((key) => cards.get('event:' + key)) || []
   // A count ("show 3 more") is not a reference to option 3.
-  const ordinal = message.toLowerCase().match(/\b(first|second|third)\b/)?.[1]
+  const ordinal = /(?:sort|rank|comes|highest|lowest|difficulty|put).{0,45}\bfirst\b/i.test(message) ? null : message.toLowerCase().match(/\b(first|second|third)\b/)?.[1]
   const number = message.match(/(?:^(?:the )?|#|(?:option|number|choice) )([123])\b/i)?.[1]
   const index = ordinal ? ['first', 'second', 'third'].indexOf(ordinal) : Number(number) - 1
   const selected = options.more || named.length ? undefined : previousPicks[index]
   // Keep personal information and all side effects out of the model. Coach
   // suggestions use the same safe, current catalog as discovery.
-  const subject = named[0] || selected
-  if (named.length <= 1 && (!subject || safeCard(subject))) {
+  const subject = comparison.length ? undefined : named[0] || selected
+  if (named.every(safeCard) && (!subject || safeCard(subject))) {
     const advice = coach({
       message, intent, current: subject, available, signedIn, now,
       previousPicks: previousPicks.filter(e => e && safeCard(e)),
-      candidates: options.candidates,
+      candidates: options.candidates, events: events.filter(safeCard),
+      comparison, previousRank: previous?.ranking,
+      refine: options.more || (options.refine && options.search) || /^(?:only )?(?:usd|vnd)\??$/.test(q),
     })
-    if (advice) {
+    if (advice && (!comparison.length || advice.contest)) {
       const answer = advice.answer.slice(0, 1000)
       if (sensitive(advice.answer)) return refuse(q)
       if (advice.picks?.length) {
         const result = recommendations(options, advice.picks, answer)
+        if (advice.ranking) {
+          result.search.ranking = advice.ranking
+          result.hasMore = advice.hasMore
+          result.evidence = result.search.picks.map(id => advice.evidence[advice.picks.indexOf(id)])
+        }
         if (advice.annotations)
           result.annotations = result.search.picks.map(id => advice.annotations[advice.picks.indexOf(id)])
         return result
@@ -464,6 +480,7 @@ export async function chat(body, events, signedIn, signal, liveCall = call, clas
             registrationICT: today(e.closes),
             submissionICT: e.round ? today(e.round) : undefined,
             prize: e.prize || undefined,
+            simulatedField: !e.org && !e.external ? e.field : undefined,
             currency: e.currency || 'USD',
             about: e.about,
             noCode: !!e.noCode,

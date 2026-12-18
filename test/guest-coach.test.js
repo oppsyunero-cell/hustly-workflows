@@ -62,15 +62,23 @@ test('a novice sees only open, filtered starters and gets relevant first steps',
   assert.equal(ask('What skills do I need?', events.at(-1)).target, 'Visit organizer')
 })
 
-test('payout follow-ups compare advertised pools within currencies, never odds or participation guarantees', () => {
+test('easy payouts use field data while pool comparisons keep currencies separate', () => {
   const money = ask('Which one gives easy payout money?', null, {
     previousPicks: [events[0], events[1], listed],
     candidates: [...events, listed],
   })
-  assert.deepEqual(money.picks, ['neural', 'L1', 'brand'])
+  assert.deepEqual(money.picks, ['brand', 'neural'])
+  assert.match(money.answer, /skipped listings without field data/)
+  assert.match(money.evidence[0], /88 entries.*5 awards.*34%/)
   assert.match(money.answer, /No payout is guaranteed/)
   assert.match(money.answer, /fictional/)
-  assert.deepEqual(money.annotations, ['10,000 USD · Demo', '10,000,000 VND', '5,000 USD · Demo'])
+  const pools = ask('Which of these has the highest pool?', null, {
+    previousPicks: [events[0], events[1], listed],
+    candidates: [...events, listed],
+  })
+  assert.deepEqual(pools.picks, ['neural', 'brand', 'L1'])
+  assert.match(pools.answer, /each currency separately/)
+  assert.match(pools.annotations[2], /10,000,000 VND/)
   const personal = ask('Do I get paid just for participating?')
   assert.equal(personal.picks, undefined)
   assert.match(personal.answer, /qualifies/)
