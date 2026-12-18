@@ -184,7 +184,7 @@ export function OpenTeams({
               </button>
             ) : selected ? (
               <>
-                <strong className="mt-2">Your preferences</strong>
+                <strong className="mt-2 text-accent">Your preferences</strong>
                 <Preferences value={chosen.preferences} />
                 <p>
                   {t.simulated

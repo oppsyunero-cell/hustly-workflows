@@ -31,11 +31,11 @@ function Cursor() {
     <svg className="guide-cursor" aria-hidden="true" viewBox="0 0 40 40">
       <path
         d="M4 6Q3 2 7 4L35 20Q39 23 34 24L24 26 18 36Q15 40 13 35Z"
-        fill="#c6fa79"
-        stroke="#073e34"
+        fill="currentColor"
+        stroke="var(--ink)"
         strokeLinejoin="round"
       />
-      <g fill="#073e34" transform="rotate(-12 18 20)">
+      <g fill="var(--cursor-detail, var(--ink))" transform="rotate(-12 18 20)">
         <rect x="13" y="16" width="3.2" height="6.8" rx="1.6" />
         <rect x="20" y="16" width="3.2" height="6.8" rx="1.6" />
       </g>
