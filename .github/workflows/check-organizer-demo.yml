@@ -1,0 +1,20 @@
+name: Check the Hustly team demo
+on:
+  push:
+    branches: ['release-checks/0c5d2a0']
+    paths: ['.github/workflows/check-organizer-demo.yml', 'test/release-smoke.mjs']
+permissions:
+  contents: read
+jobs:
+  public-guest-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - run: node test/release-smoke.mjs --live
