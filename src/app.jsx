@@ -131,7 +131,7 @@ function Banner({ events, show }) {
     <section className={cn('banner', e.id)} aria-label="Featured competitions">
       <img alt="" src={art(e)} fetchPriority="high" />
       <div className="feature">
-        <div className="flex items-center gap-2 font-semibold text-sm text-lime-200">
+        <div className="kicker flex items-center gap-2 text-kicker">
           <Star fill="currentColor" size={16} /> Featured competition
         </div>
         <h1>{e.title}</h1>
@@ -157,7 +157,7 @@ function Banner({ events, show }) {
         <div className="switcher">
           <span aria-live="polite">
             0{(i % item.length) + 1}{' '}
-            <span className="opacity-70">/ 0{item.length}</span>
+            <span className="text-muted">/ 0{item.length}</span>
           </span>
           <button
             aria-label="Previous featured competition"
@@ -190,6 +190,7 @@ function Card({
   teams,
 }) {
   const Icon = categories[e.type]
+  const status = pending && !t ? 'Request pending' : stage(e, t)
   return (
     <article className="card">
       <div className="cover">
@@ -215,17 +216,21 @@ function Card({
       </div>
       <div className="cardbody">
         <div className="flex items-center gap-2 text-xs font-semibold mb-2">
-          <span className="flex items-center gap-1.5 text-emerald-700">
-            <i
-              className={cn(
-                'size-2 rounded-full bg-emerald-500',
-                !open(e) && !t && 'bg-slate-400',
-              )}
-            />
-            {pending && !t ? 'Request pending' : stage(e, t)}
+          <span
+            className={cn(
+              'flex items-center gap-1.5',
+              pending && !t
+                ? 'text-warning'
+                : /closed/i.test(status)
+                  ? 'text-danger'
+                  : 'text-success',
+            )}
+          >
+            <i className="size-2 rounded-full bg-current" />
+            {status}
           </span>
-          <span className="text-slate-300">·</span>
-          <span className="text-slate-500">
+          <span className="text-muted">·</span>
+          <span className="text-muted">
             {t?.registered
               ? t.submitted
                 ? 'Entry received'
@@ -250,18 +255,18 @@ function Card({
             {teams ? t?.name || pending?.name : e.title}
           </button>
         </h3>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-[13px] text-muted mt-1">
           {teams ? e.title : t ? t.name : e.host}
         </p>
         {recommended && <p className="text-sm mt-2">{summary(e)}</p>}
         {matched && (
-          <p className="flex items-center gap-1 text-emerald-700 text-xs mt-2">
+          <p className="flex items-center gap-1 text-accent text-xs mt-2">
             <Sparkles size={14} />
             Matches your interests
           </p>
         )}
         {t?.requests.length > 0 && (
-          <p className="mt-2 text-emerald-700">
+          <p className="mt-2 text-accent">
             {t.requests.length} join request(s)
           </p>
         )}
@@ -381,7 +386,7 @@ function Auth({ demo, done, back, heading }) {
             Verification code
             <input
               autoFocus
-              className="text-center text-2xl tabular-nums"
+              className="text-center text-2xl font-mono tracking-widest tabular-nums"
               inputMode="numeric"
               pattern="[0-9]{6}"
               maxLength="6"
@@ -466,7 +471,7 @@ function Confirm({
       <A.Trigger
         data-guide={danger ? undefined : label}
         data-guide-reason={disabledReason}
-        className={cn('btn w-full', danger && 'secondary text-red-700')}
+        className={cn('btn w-full', danger && 'secondary text-danger')}
         disabled={disabled}
       >
         {label}
@@ -479,7 +484,7 @@ function Confirm({
           <div className="flex gap-3 mt-5">
             <A.Cancel className="btn secondary">Cancel</A.Cancel>
             <A.Action
-              className={cn('btn', danger && 'bg-red-700')}
+              className={cn('btn', danger && 'bg-danger text-ink')}
               onClick={act}
             >
               {label}
@@ -492,7 +497,7 @@ function Confirm({
 }
 function Simulated({ ai }) {
   return ai === 'simulated' ? (
-    <span className="chip bg-amber-50 text-amber-900">
+    <span className="chip bg-warning-soft text-warning">
       <Sparkles size={13} /> Simulated AI
     </span>
   ) : null
@@ -512,7 +517,7 @@ function Answer({ item, ai }) {
       </div>
       <div className="whitespace-pre-wrap">{item.a}</div>
       {item.quote && (
-        <blockquote className="mt-3 border-l-2 border-emerald-600 pl-3 text-sm text-slate-700">
+        <blockquote className="mt-3 border-l-2 border-accent pl-3 text-sm text-muted">
           <strong>
             {item.source_field === 'rules'
               ? 'From the rules: '
@@ -527,7 +532,7 @@ function Answer({ item, ai }) {
       )}
     </div>
   ) : (
-    <span className="chip bg-amber-50 text-amber-900">
+    <span className="chip bg-warning-soft text-warning">
       {item.escalated ? 'Sent to organizer' : 'Awaiting answer'}
     </span>
   )
@@ -542,7 +547,7 @@ function CompetitionDetails({ e, d, act, go, busy }) {
     if (await act({ op: 'ask', eid: e.id, q: question.trim() })) setQuestion('')
   }
   return (
-    <section className="stack mt-6 border-t border-slate-200 pt-5 text-sm">
+    <section className="stack mt-6 border-t border-divider pt-5 text-sm">
       {eligibility.length > 0 && (
         <div>
           <h3>Eligibility</h3>
@@ -555,7 +560,7 @@ function CompetitionDetails({ e, d, act, go, busy }) {
       )}
       <div>
         <h3>Timeline</h3>
-        <ol className="mt-3 space-y-3 border-l-2 border-emerald-100 pl-4">
+        <ol className="mt-3 space-y-3 border-l-2 border-accent pl-4">
           {timeline.map(({ label, date: when, detail }, i) => (
             <li key={i}>
               <b>{label}</b>
@@ -585,7 +590,7 @@ function CompetitionDetails({ e, d, act, go, busy }) {
         <div>
           <h3 className="mb-2">FAQ</h3>
           {faq.map(({ q, a }, i) => (
-            <details key={i} className="py-2 border-b border-slate-100">
+            <details key={i} className="py-2 border-b border-divider">
               <summary>{q}</summary>
               <p className="mt-2 whitespace-pre-wrap">{a}</p>
             </details>
@@ -616,7 +621,7 @@ function CompetitionDetails({ e, d, act, go, busy }) {
               />
             </label>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 text-xs">
+              <span className="text-muted text-xs">
                 {question.length}/600
               </span>
               <button className="btn" disabled={!!busy || !question.trim()}>
@@ -869,7 +874,7 @@ function Entry({
               />
               <span
                 id="pitch-help"
-                className="text-xs font-normal text-slate-600"
+                className="text-xs font-normal text-muted"
               >
                 Describe your project in 20–2,000 characters.
               </span>
@@ -885,7 +890,7 @@ function Entry({
     <>
       <img className="modalart" src={art(e)} alt="" />
       <div className="flex items-center justify-between mb-1">
-        <span className="text-emerald-700 font-semibold text-sm">
+        <span className="text-accent font-semibold text-sm">
           {e.type} ·{' '}
           {e.org
             ? 'Organizer event'
@@ -915,7 +920,7 @@ function Entry({
           <div>
             {t.name} · {date(t.registered, true)}
           </div>
-          <hr className="my-3 border-emerald-800/15" />
+          <hr className="my-3 border-divider" />
           <b>
             {t.submitted
               ? 'Project submitted'
@@ -1316,8 +1321,8 @@ function DraftRows({ name, rows, change }) {
             className={cn(
               'chip',
               sum === 100
-                ? 'bg-emerald-50 text-emerald-800'
-                : 'bg-amber-50 text-amber-900',
+                ? 'bg-success-soft text-success'
+                : 'bg-warning-soft text-warning',
             )}
           >
             Total {sum}% / 100%
@@ -1365,7 +1370,7 @@ function DraftRows({ name, rows, change }) {
             })}
           </div>
           <button
-            className="link text-slate-600 self-start mt-8 p-2"
+            className="link text-muted self-start mt-8 p-2"
             type="button"
             aria-label={'Remove ' + add + ' ' + (i + 1)}
             onClick={() => change(rows.filter((_, j) => i !== j))}
@@ -1441,7 +1446,7 @@ function RuleConflict({ item, resolve }) {
         ? 'Maximum team size'
         : item.field.replaceAll('_', ' ')
   return (
-    <li className="space-y-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+    <li className="space-y-3 rounded-xl bg-warning-soft p-3 text-sm text-warning">
       <button
         className="link text-left capitalize"
         onClick={() => focusIssue(item.field)}
@@ -1458,7 +1463,7 @@ function RuleConflict({ item, resolve }) {
           <dd>{item.rules_value}</dd>
         </div>
       </dl>
-      <blockquote className="border-l-2 border-amber-500 pl-3">
+      <blockquote className="border-l-2 border-warning pl-3">
         “{item.rules_quote}”
       </blockquote>
       {item.note && <p>{item.note}</p>}
@@ -1496,7 +1501,7 @@ function Issues({ checks, issues, dismiss, ai, conflicts, resolve, compared }) {
         key={i}
         className={cn(
           'rounded-xl p-3 text-sm',
-          blocker ? 'error' : 'bg-amber-50 text-amber-900',
+          blocker ? 'error' : 'bg-warning-soft text-warning',
         )}
       >
         <button
@@ -1552,11 +1557,11 @@ function Issues({ checks, issues, dismiss, ai, conflicts, resolve, compared }) {
       {checks.length ? (
         <ul className="space-y-2">{checks.map((x, i) => issue(x, i, true))}</ul>
       ) : (
-        <p className="flex gap-2 items-center text-sm text-emerald-800">
+        <p className="flex gap-2 items-center text-sm text-success">
           <CheckCircle2 size={17} /> Saved draft passes all checks.
         </p>
       )}
-      <div className="org-line border-t border-slate-100 pt-3">
+      <div className="org-line border-t border-divider pt-3">
         <h4 className="text-sm font-semibold">AI findings ({issues.length})</h4>
         <Simulated ai={ai} />
       </div>
@@ -1682,7 +1687,7 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
               {field('submission_deadline', 'Submission deadline', 'date')}
             </div>
             {field('summary', 'Summary')}
-            <span className="text-xs text-slate-600 -mt-2 text-right">
+            <span className="text-xs text-muted -mt-2 text-right">
               {draft.summary.length}/400
             </span>
           </section>
@@ -1716,7 +1721,7 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
                 placeholder="Paste the official rules to check dates, team sizes and other requirements."
               />
             </label>
-            <p id="rules-help" className="text-xs text-slate-600">
+            <p id="rules-help" className="text-xs text-muted">
               {otherEdits
                 ? 'Save your other edits before comparing.'
                 : 'Comparing saves these rules for Q&A. You choose which listing fields to update.'}{' '}
@@ -1773,7 +1778,7 @@ function DraftEditor({ listing, edits, edit, act, busy, ai }) {
         </aside>
       </div>
       <div className="editor-actions">
-        <p className="text-sm text-slate-600" role="status">
+        <p className="text-sm text-muted" role="status">
           {edits
             ? published
               ? 'Saving updates the live listing. Changing criteria or weights clears all reviews.'
@@ -1822,7 +1827,7 @@ function Submission({ entry, rank, act, lid }) {
           </b>
           {sample && <span className="chip">Sample</span>}
         </div>
-        <p className="my-2 text-slate-600">{members.join(', ')}</p>
+        <p className="my-2 text-muted">{members.join(', ')}</p>
         <a
           className="link"
           href={link}
@@ -1835,7 +1840,7 @@ function Submission({ entry, rank, act, lid }) {
           <summary>Pitch</summary>
           <p className="whitespace-pre-wrap mt-1">{pitch}</p>
         </details>
-        <p className="excerpt mt-1 line-clamp-2 text-slate-600">{pitch}</p>
+        <p className="excerpt mt-1 line-clamp-2 text-muted">{pitch}</p>
       </td>
       <td>
         {review?.total != null || review?.flags.length ? (
@@ -1843,7 +1848,7 @@ function Submission({ entry, rank, act, lid }) {
             <p>{review.summary}</p>
             <div className="flex flex-wrap gap-2 mt-3">
               {review.flags.map((flag, i) => (
-                <span key={i} className="chip bg-amber-50 text-amber-900">
+                <span key={i} className="chip bg-warning-soft text-warning">
                   <AlertTriangle size={14} />
                   {flag}
                 </span>
@@ -1852,16 +1857,16 @@ function Submission({ entry, rank, act, lid }) {
             <div className="flex flex-wrap gap-2">
               {review.scores.map(({ criterion, score, reason }, i) => (
                 <details key={i} className="score">
-                  <summary className="chip bg-emerald-50 text-emerald-900">
+                  <summary className="chip bg-success-soft text-success">
                     {criterion} · {score}/5 <ChevronDown size={14} />
                   </summary>
-                  <p className="my-2 text-slate-600">{reason}</p>
+                  <p className="my-2 text-muted">{reason}</p>
                 </details>
               ))}
             </div>
           </>
         ) : (
-          <p className="text-slate-600">Not screened yet</p>
+          <p className="text-muted">Not screened yet</p>
         )}
       </td>
       <td>
@@ -1872,7 +1877,7 @@ function Submission({ entry, rank, act, lid }) {
           )}
         </p>
         {review?.override != null && review.total != null && (
-          <p className="text-slate-600 mt-1">AI score · {review.total}</p>
+          <p className="text-muted mt-1">AI score · {review.total}</p>
         )}
         <form
           key={review?.override ?? 'none'}
@@ -1919,7 +1924,7 @@ function Submissions({ listing, ai, act, busy }) {
   return (
     <div className="stack">
       <div className="org-line">
-        <div className="flex items-center flex-wrap gap-2 text-sm text-slate-600">
+        <div className="flex items-center flex-wrap gap-2 text-sm text-muted">
           {screened ? 'Screened ' + date(screened, true) : 'No screening yet'}
           <Simulated ai={ai} />
         </div>
@@ -1952,7 +1957,7 @@ function Submissions({ listing, ai, act, busy }) {
         <div className="empty card">
           <ClipboardList size={32} />
           <h3>No submissions yet</h3>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             Add sample submissions or wait for teams to submit before screening.
           </p>
         </div>
@@ -2004,12 +2009,12 @@ function Question({ item, lid, ai, act }) {
   }
   return (
     <article className="card org-section">
-      <div className="org-line text-sm text-slate-600">
+      <div className="org-line text-sm text-muted">
         <span>
           {item.name} · {date(item.at, true)}
         </span>
         {!item.a && (
-          <span className="chip bg-amber-50 text-amber-900">
+          <span className="chip bg-warning-soft text-warning">
             {item.escalated ? 'Escalated' : 'Unanswered'}
           </span>
         )}
@@ -2108,7 +2113,7 @@ function Published({ listing, ai, act, busy, edits, edit, select }) {
 
 function Status({ listing }) {
   return listing.status === 'published' ? (
-    <span className="chip bg-emerald-50 text-emerald-800">
+    <span className="chip bg-success-soft text-success">
       <CheckCircle2 size={14} /> Published
     </span>
   ) : (
@@ -2191,7 +2196,7 @@ function Organize({
                 <ClipboardList />
               </div>
               <h3>No competitions yet</h3>
-              <p className="text-slate-600 text-sm max-w-sm">
+              <p className="text-muted text-sm max-w-sm">
                 Start with a brief. AI will draft your listing and flag missing
                 information before you publish.
               </p>
@@ -2211,7 +2216,7 @@ function Organize({
                 <span className="block mt-2 text-xl font-bold">
                   {x.draft.title || 'Untitled competition'}
                 </span>
-                <span className="block mt-1 text-sm text-slate-600">
+                <span className="block mt-1 text-sm text-muted">
                   Updated {date(x.updated, true)} · {x.entries.length}{' '}
                   {x.entries.length === 1 ? 'entry' : 'entries'}
                 </span>
@@ -2308,12 +2313,12 @@ function App() {
     return (
       <div className="p-10 text-center">
         {err ? (
-          <button className="link" onClick={refresh}>
+          <button className="link text-danger" onClick={refresh}>
             Try again · {err}
           </button>
         ) : (
           <div
-            className="rounded-2xl h-72 bg-slate-100"
+            className="rounded-2xl h-72 bg-surface"
             aria-label="Loading competitions"
           />
         )}
@@ -2512,8 +2517,7 @@ function App() {
             aria-label="Hustly home"
             onClick={() => navTo('Explore')}
           >
-            <img src="/mark.svg" alt="" />
-            Hustly
+            <img src="/logo.svg" alt="" />
           </button>
           <nav>
             {Object.entries(
@@ -2646,7 +2650,7 @@ function App() {
               )}
             </div>
             {picks ? (
-              <p className="mb-6 text-slate-600">
+              <p className="mb-6 text-muted">
                 Choose a competition to see its details and your next step.
               </p>
             ) : explore ? (
@@ -2679,7 +2683,7 @@ function App() {
                 </label>
               </div>
             ) : (
-              <p className="mb-6 text-slate-600">
+              <p className="mb-6 text-muted">
                 {
                   {
                     'My events':

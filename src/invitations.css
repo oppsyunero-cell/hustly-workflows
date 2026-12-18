@@ -14,7 +14,7 @@
   }
   .invite-section p {
     font-size: 14px;
-    color: #52635c;
+    color: var(--muted);
   }
   .invite-section .link {
     width: fit-content;
@@ -27,7 +27,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 4px 16px;
-    border-top: 1px solid #e0e7e3;
+    border-top: 1px solid var(--border);
     padding-top: 10px;
   }
   .invite-row > div > .link {
@@ -40,7 +40,7 @@
     flex-wrap: wrap;
   }
   .invite-actions .link:last-child {
-    color: #52635c;
+    color: var(--muted);
   }
   .invite-inbox {
     display: grid;
@@ -50,9 +50,9 @@
   .invite-inbox .invite-section,
   .modal form + .invite-section {
     margin-top: 16px;
-    border: 1px solid #dce6e0;
+    border: 1px solid var(--border);
     border-radius: 14px;
-    background: white;
+    background: var(--field);
     padding: 16px;
   }
   .invite-inbox .invite-section {
@@ -71,7 +71,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #008559;
+    background: var(--accent1);
   }
   @media (max-width: 620px) {
     .has-invitations::before {

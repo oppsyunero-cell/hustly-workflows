@@ -10,6 +10,8 @@ Trợ lý AI cho ban tổ chức: dán mô tả thô → AI soạn tin đăng đ
 
 - Máy chủ ưu tiên `OPENAI_API_KEY` trong `.env` (mặc định `OPENAI_MODEL=gpt-5.4-mini`). Nếu không có khóa OpenAI, máy chủ dùng `ANTHROPIC_API_KEY` hoặc `ANTHROPIC_AUTH_TOKEN` (mặc định `AI_MODEL=claude-opus-5-5`). Khi API báo lỗi, máy chủ giữ nguyên nhà cung cấp đã chọn.
 - Không có thông tin xác thực thì ứng dụng hiển thị nhãn "Simulated AI" và chạy mô phỏng theo quy tắc. Đặt `AI_MODE=simulated` để buộc chạy mô phỏng ngay cả khi có khóa. Khởi động lại máy chủ sau khi thay đổi `.env`.
+- `AI_DAILY_LIMIT` mặc định là 300 lượt gọi AI trực tuyến mỗi ngày, dùng chung cho mọi tài khoản Organizer và thí sinh hỏi về cuộc thi. SQLite lưu số lượt theo ngày, tính từ 0 giờ Việt Nam (UTC+7), độc lập với Ask Hustly. Mỗi nhóm tối đa 12 bài sàng lọc tính một lượt. Lượt gọi bị lỗi vẫn được tính. Khi hết hạn mức hoặc đặt bằng `0`, máy chủ trả HTTP 429 và không chuyển sang mô phỏng.
+- Mỗi tiến trình máy chủ cho phép tối đa 3 lượt gọi AI Organizer đồng thời và 30 yêu cầu Organizer có dùng AI mỗi giờ trên mỗi IP. Đổi tài khoản không làm mới hạn mức IP.
 - `SEED_DEMO=1` tạo sẵn một cuộc thi mẫu đã đăng với 6 bài nộp giả lập. Đăng nhập bằng `organizer@example.test` rồi mở Organize.
 - Triển khai thử công khai: [render.yaml](render.yaml) bật `PUBLIC_DEMO=1`. Chế độ này hiện mã đăng nhập trên màn hình, ai cũng đăng nhập được bằng email bất kỳ, nên chỉ dùng dữ liệu giả.
 - Kiểm thử: `test/organizer.test.js` chạy toàn bộ luồng ở chế độ mô phỏng.

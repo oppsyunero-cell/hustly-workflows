@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 40"><g fill="#00865c"><path d="M10 3h11l-4 14 12-6-3 11-12 6-2 9H1z"/><path d="M31 3h10l-9 34H21z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <linearGradient id="aurora" gradientUnits="userSpaceOnUse" x1="2.2" y1="6" x2="12.7" y2="9.3">
+    <stop stop-color="#6af6e5"/>
+    <stop offset=".36" stop-color="#72bdff"/>
+    <stop offset=".65" stop-color="#a18aff"/>
+    <stop offset="1" stop-color="#ff9fed"/>
+  </linearGradient>
+  <path fill="#13122f" d="M4 0H12Q16 0 16 4V12Q16 16 12 16H4Q0 16 0 12V4Q0 0 4 0Z"/>
+  <path fill="url(#aurora)" d="M1 3H4.5L6.6 8 8.5 2H11.6L8 11.8Q7 15 4 15H2V12H3.5Q4.6 12 5 11Z
+    M9.2 10 12.8 2.6 15 4.8Z
+    M10.2 11 15 6.5V9.6Z"/>
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 282 96">
+  <linearGradient id="aurora" gradientUnits="userSpaceOnUse" x1="13" y1="36" x2="76" y2="56">
+    <stop stop-color="#6af6e5"/>
+    <stop offset=".36" stop-color="#72bdff"/>
+    <stop offset=".65" stop-color="#a18aff"/>
+    <stop offset="1" stop-color="#ff9fed"/>
+  </linearGradient>
+  <g fill="#faf8ff" transform="translate(3 8)">
+    <path d="M0 64V5L15 0V23C18 20 22 18 28 18 39 18 45 26 45 38V64H30V40Q30 31 23 31T15 41V64Z"/>
+    <path d="M50 19H65V43Q65 52 72 52T79 43V19H94V43C94 57 85 65 72 65S50 57 50 43Z"/>
+    <path d="M98 51H112Q113 55 120 55 126 55 126 52C126 45 99 52 99 33 99 24 107 18 119 18Q138 18 140 32H126Q125 28 119 28 114 28 114 31C114 38 141 31 141 50 141 59 133 65 120 65Q100 65 98 51Z"/>
+    <path d="M149 9 164 4V19H178L174 31H164V44Q164 54 178 51L174 64Q149 67 149 47V31H142V19H149Z"/>
+    <path d="M182 5 197 0V64H182Z"/>
+  </g>
+  <g transform="translate(202 14) scale(.8)">
+    <path fill="url(#aurora)" d="M3 17H25L39 51 52 9H72L48 72C43 85 35 91 21 91H12V74H20C26 74 29 72 30 68Z
+      M55 64 79 14Q88 19 94 27Z
+      M61 68 94 37Q96 47 94 57Z"/>
+  </g>
+</svg>
