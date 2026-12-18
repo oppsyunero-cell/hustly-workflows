@@ -295,6 +295,18 @@ Give both values, a short verbatim rules_quote (at most 800 characters) from the
   }).slice(0, 20)
 }
 
+// A verified quote can be a raw JSON fragment such as "max":3; show it as max: 3.
+const readable = (quote) => {
+  const q = quote.trim()
+  if (!/^[\s{[,]*"[^"\n]+"\s*:/.test(q)) return q
+  return q
+    .replace(/^[\s{[,]+|[\s}\],]+$/g, '')
+    .replace(/"([^"\n]*)"\s*:\s*/g, '$1: ')
+    .replace(/"\s*,\s*/g, ', ')
+    .replace(/"/g, '')
+    .replace(/\s*,\s*(?=\S)/g, ', ')
+}
+
 const AnswerSchema = z.object({
   answer: z.string(), found: z.boolean(), source_field: z.string(), quote: z.string(),
 })
@@ -320,7 +332,7 @@ If evidence is missing, ambiguous or contradictory, set found=false and all stri
           // The model sees the listing as JSON, so a quote may include the key, e.g. "max":3.
           JSON.stringify({ [source_field]: listing[source_field] }, (_, v) => typeof v === 'string' ? spaces(v) : v),
         )
-    if (supported) return { answer, found: true, source_field, quote: quote.trim() }
+    if (supported) return { answer, found: true, source_field, quote: readable(quote) }
   }
   return { answer: '', found: false, source_field: null, quote: null }
 }

@@ -353,6 +353,10 @@ test('Live revisions enforce dates and AI evidence must match the saved source',
   })
   assert.equal(stale.questions[0].escalated, true)
   assert.equal(stale.questions[0].quote, null)
+  // A quote copied from the listing JSON is shown as plain text, not raw JSON such as "max":4.
+  const maxAnswer = { found: true, answer: 'Up to ' + draft.max + '.', source_field: 'max', quote: '"max":' + draft.max }
+  const plain = await respond({ ...ask, q: 'Max team size?' }, maxAnswer)
+  assert.equal(plain.questions[0].quote, 'max: ' + draft.max)
   await respond(compare, output, async () => {
     await api({ op: 'listing', lid, draft: { ...revised.draft, host: 'New host' } }, cookie)
   }, 409)
