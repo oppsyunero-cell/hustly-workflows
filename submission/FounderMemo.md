@@ -10,7 +10,7 @@ Theo [thể lệ chính thức năm 2026, mục 2–4](https://www.mit50kvn.org.
 
 Ban tổ chức (BTC) gõ lại thể lệ vào tin đăng. Nếu lịch đổi mà chỉ một bản được cập nhật, hai ngày có thể khác nhau dù đều hợp lệ trên lịch. BTC còn mất thời gian trả lời những câu hỏi lặp lại và đọc từng bài vòng đơn để đối chiếu với từng tiêu chí.
 
-Một trường hợp chưa cho biết vấn đề phổ biến đến đâu. **Phỏng vấn cần bổ sung** · [ĐIỀN] BTC được hỏi, [ĐIỀN] BTC gặp câu hỏi lặp lại, [ĐIỀN] giờ sơ tuyển cho [ĐIỀN] bài.
+**Phỏng vấn 1 BTC** (một cuộc thi sinh viên, 36 bài vòng đơn) cho thấy cùng vấn đề. Tin mở đơn ghi đội 2–4 người trong khi thể lệ quy định 2–3; BTC chỉ phát hiện khi một đội bốn người hỏi vì sao form thiếu chỗ cho thành viên thứ tư. 42/68 câu hỏi của thí sinh đã có câu trả lời trong thể lệ. Chấm vòng đơn mất gần 10 trong khoảng 22 giờ công của BTC. Một cuộc phỏng vấn chưa cho biết vấn đề phổ biến đến đâu, nên chúng tôi sẽ hỏi thêm BTC.
 
 **3. Trợ lý giúp gì ngay trong Organize?**
 
@@ -25,4 +25,4 @@ Trước khi tìm đồng đội trên hustlyspace, thí sinh cần biết mình
 
 **5. Ai trả tiền và thử tiếp thế nào?**
 
-**Giả thuyết cần kiểm chứng** là BTC hoặc nhà tài trợ sẵn sàng trả phí theo cuộc thi. Chúng tôi sẽ thử với một BTC, đặt trần chi phí AI mỗi cuộc thi và so thời gian duyệt tin, sơ tuyển với cách làm thủ công. AI có thể trích đúng câu nhưng hiểu sai ý nên BTC sẽ rà lại câu trả lời. Để tránh thiên lệch, BTC sẽ chấm độc lập trước khi xem điểm AI.
+**Giả thuyết cần kiểm chứng** là BTC hoặc nhà tài trợ sẵn sàng trả phí theo cuộc thi. BTC đã phỏng vấn gợi ý khoảng 400k/giải từ ngân sách CLB, không trả theo tháng, và muốn AI chỉ kiểm tra hồ sơ đủ thông tin; người chấm vẫn quyết định điểm. Chúng tôi sẽ thử với một BTC, đặt trần chi phí AI mỗi cuộc thi và so thời gian duyệt tin, sơ tuyển với cách làm thủ công. AI có thể trích đúng câu nhưng hiểu sai ý nên BTC sẽ rà lại câu trả lời. Để tránh thiên lệch, BTC sẽ chấm độc lập trước khi xem điểm AI.
