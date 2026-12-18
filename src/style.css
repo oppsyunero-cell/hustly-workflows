@@ -223,7 +223,8 @@
     letter-spacing: -0.04em;
   }
   .logo img {
-    width: 36px;
+    width: auto;
+    height: 34px;
   }
   nav {
     height: 100%;
@@ -937,7 +938,7 @@
       font-size: 24px;
     }
     .logo img {
-      width: 30px;
+      height: 28px;
     }
     nav {
       order: 3;

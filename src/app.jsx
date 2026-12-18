@@ -2453,8 +2453,7 @@ function App() {
             aria-label="Hustly home"
             onClick={() => navTo('Explore')}
           >
-            <img src="/mark.svg" alt="" />
-            Hustly
+            <img src="/logo.svg" alt="" />
           </button>
           <nav>
             {Object.entries(
