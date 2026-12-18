@@ -1,5 +1,7 @@
 # Hustly · Competition workspace
 
+[Bàn giao Ask Hustly cho đồng đội](HANDOFF.md) · Hướng dẫn chạy thử, mời thành viên, kiểm tra 160 tình huống và tích hợp với giao diện mới trên `main`.
+
 Bản web độc lập phục vụ thử nghiệm quy trình đăng ký. [Báo cáo khảo sát](AUDIT.md) và [bằng chứng công khai](workflow-evidence.json) mô tả trang gốc. Bản mới không kết nối vào tài khoản hay hệ thống sản xuất của Hustly Space.
 
 ## AI Organizer Assistant (HACK@HUSTLY 2026)
