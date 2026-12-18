@@ -49,7 +49,7 @@ export function TeamConversation({ state, data, ask, choose, restart }) {
       </div>
     )
   const prefs = profileOf(state)
-  if (state.mode === 'list')
+  if (state.mode === 'list' || state.mode === 'discover')
     return (
       <>
         <Preferences value={prefs} />
@@ -67,7 +67,7 @@ export function TeamConversation({ state, data, ask, choose, restart }) {
     )
   const matches = rankTeams(
     state,
-    data.pool,
+    data.pool.filter((t) => !data.invitations.some((i) => i.tid === t.id)),
     data.events,
     data.teams,
     data.pending,

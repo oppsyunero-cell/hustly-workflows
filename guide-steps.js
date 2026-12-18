@@ -1,6 +1,10 @@
 // In priority order. Only suggest an action if the active view offers it.
 export const nextSteps = [
   [
+    'Simulate acceptance',
+    'Your demo invitation is pending. Simulate acceptance to add the person to your roster.',
+  ],
+  [
     'Simulate approval',
     'Your demo request is pending. Simulate the captain’s approval to see your roster.',
   ],
@@ -18,6 +22,7 @@ export const nextSteps = [
   ],
   ['Visit organizer', 'Check the application details on the organizer’s site.'],
   ['Register team', 'Review your roster before confirming registration.'],
+  ['Find members', 'Find people for your open spots or use Copy to invite someone you know.'],
   ['Copy', 'Share your invite code privately with your teammates.'],
   [
     'Register solo',
@@ -28,6 +33,7 @@ export const nextSteps = [
     'Start a team, or choose Join a team if you already have teammates.',
   ],
   ['Team name', 'Name your team, then choose whether to list it publicly.'],
+  ['Enable invitations', 'Review your preferences before sharing them with captains for this competition.'],
   [
     'Invite code',
     'Enter your captain’s code here, or request to join a listed team.',

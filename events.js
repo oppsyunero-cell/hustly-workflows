@@ -1,3 +1,27 @@
+// Fictional sign-up snapshots for the internal catalog only. Each row gives
+// individual competitors, competing entries, paid places and the percentage
+// of entries with a prior finalist. Difficulty is inferred at query time.
+const fields = {
+  neural: [920, 360, 6, 56],
+  brand: [264, 88, 5, 34],
+  horizon: [864, 420, 4, 62],
+  green: [2160, 600, 8, 68],
+  shape: [112, 112, 7, 23],
+  orbit: [156, 84, 3, 49],
+  pulse: [492, 148, 5, 42],
+  field: [45, 45, 5, 14],
+  wave: [224, 96, 6, 38],
+  capital: [256, 64, 4, 31],
+  launch: [504, 212, 6, 48],
+  forest: [120, 60, 6, 28],
+  market: [78, 40, 5, 15],
+  voices: [45, 30, 4, 10],
+  paper: [24, 24, 4, 8],
+  refill: [168, 48, 5, 19],
+  wayfinding: [168, 56, 7, 25],
+  reef: [384, 156, 5, 52],
+}
+
 // All internal listings are fictional fixtures. Keep their deadlines stable across restarts.
 export function catalog(epoch) {
   const day = 86400000
@@ -245,12 +269,14 @@ export function catalog(epoch) {
         about,
         noCode = false,
       ]) => {
+        const [people, entries, places, experienced] = fields[id]
         const closes =
           (Math.floor((epoch + 7 * 3600000) / day) + days + 1) * day -
           7 * 3600000 -
           1
         return {
           id,
+          field: { people, entries, places, experienced },
           title,
           host,
           type,

@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { OpenTeams, Preferences } from './Teaming.jsx'
+import { Discoverability, Invitations, Recruit } from './Invitations.jsx'
+import { estimate, fieldSummary } from '../contest-metrics.js'
 import { Guide, summary } from './Guide.jsx'
 import { createRoot } from 'react-dom/client'
 import * as D from '@radix-ui/react-dialog'
@@ -175,6 +177,29 @@ function Banner({ events, show }) {
     </section>
   )
 }
+function ContestField({ event }) {
+  const f = estimate(event)
+  if (!f) return null
+  return (
+    <details className="contest-field">
+      <summary>
+        <ChevronDown size={15} />
+        <strong>{f.level} difficulty</strong> · Demo estimate
+      </summary>
+      <p>{fieldSummary(f)}</p>
+      <p>
+        {f.people.toLocaleString('en-US')} people are competing.
+        Each solo or team entry counts once.
+        There are {Number(f.perPlace.toFixed(1))} entries per paid place.
+      </p>
+      <p>
+        Difficulty rises with entries per award and the share of entries
+        with a past finalist. These fictional figures cannot predict a win.
+      </p>
+    </details>
+  )
+}
+
 function Card({
   explore,
   ai,
@@ -258,6 +283,7 @@ function Card({
           {teams ? e.title : t ? t.name : e.host}
         </p>
         {recommended && <p className="text-sm mt-2">{summary(e)}</p>}
+        {recommended && <ContestField event={e} />}
         {matched && (
           <p className="flex items-center gap-1 text-accent text-xs mt-2">
             <Sparkles size={14} />
@@ -267,6 +293,11 @@ function Card({
         {t?.requests.length > 0 && (
           <p className="mt-2 text-accent">
             {t.requests.length} join request(s)
+          </p>
+        )}
+        {t?.invites?.length > 0 && (
+          <p className="mt-2 text-emerald-700">
+            {t.invites.length} pending invitation{t.invites.length > 1 && 's'}
           </p>
         )}
         <div className="details">
@@ -666,7 +697,22 @@ function Entry({
   const [listed, setListed] = useState(false)
   const start = (mode, tid) => teamGuide.current.start(mode, tid)
   const pending = d.pending.filter((r) => r.eid === e.id)
-  const pool = d.pool.filter((v) => v.eid === e.id && v.size < e.max)
+  const invitations = d.invitations.filter((r) => r.eid === e.id)
+  const profile = d.discoverable.find((r) => r.eid === e.id)
+  const pool = d.pool.filter(
+    (v) =>
+      v.eid === e.id &&
+      v.size < e.max &&
+      !invitations.some((r) => r.tid === v.id),
+  )
+  const inbox = (
+    <Invitations
+      invitations={invitations}
+      events={d.events}
+      busy={busy}
+      act={(body) => act(body, 'details')}
+    />
+  )
   const lead = t && t.owner === d.user.id
   const missing = t ? e.min - t.members.length : 0
   const rosterHint = missing > 0
@@ -763,7 +809,9 @@ function Entry({
         </button>
         <D.Title>Review your request</D.Title>
         <p>{e.title}</p>
-        {pool.some((item) => item.id === chosen.tid) ? (
+        {invitations.some((item) => item.tid === chosen.tid) ? (
+          inbox
+        ) : pool.some((item) => item.id === chosen.tid) ? (
           <OpenTeams
             {...{ pending, chosen, start, busy }}
             pool={pool.filter((item) => item.id === chosen.tid)}
@@ -786,6 +834,7 @@ function Entry({
           Already know your teammates? Enter the captain’s code here. To meet
           new people, browse the open teams below.
         </p>
+        {inbox}
         <form onSubmit={form(join)}>
           <label>
             Invite code
@@ -801,6 +850,10 @@ function Entry({
             Join with code
           </button>
         </form>
+        <Discoverability
+          event={e}
+          {...{ profile, chosen, setChosen, start, busy, act }}
+        />
         <h3 className="mt-6">Teams looking for members</h3>
         <OpenTeams
           {...{ pool, pending, chosen, start, busy }}
@@ -945,6 +998,7 @@ function Entry({
         {e.about}
         {e.noCode && ' No coding required.'}
       </p>
+      <ContestField event={e} />
       <div
         data-guide="Registration deadline"
         tabIndex={-1}
@@ -960,36 +1014,63 @@ function Entry({
               {t.name} · {t.members.length}/{e.max}
             </h3>
             {t.members.map((m) => (
-              <div key={m.id} className="flex justify-between text-sm">
+              <div
+                key={m.id}
+                className="flex items-center justify-between gap-2 text-sm"
+              >
                 <span>
                   {m.name}
                   {m.id === d.user.id ? ' (you)' : ''}
                 </span>
-                <b>{m.id === t.owner ? 'Captain' : 'Member'}</b>
+                {m.simulated && lead && !t.registered && open(e) ? (
+                  <button
+                    className="link"
+                    disabled={busy}
+                    onClick={Click('removeDemoMember', {
+                      tid: t.id,
+                      uid: m.id,
+                    })}
+                  >
+                    Remove demo member
+                  </button>
+                ) : (
+                  <b>
+                    {m.id === t.owner
+                      ? 'Captain'
+                      : m.simulated
+                        ? 'Demo member'
+                        : 'Member'}
+                  </b>
+                )}
               </div>
             ))}
             {!t.registered && open(e) && (
               <>
                 {lead && t.members.length < e.max && (
-                  <div className="note">
-                    Invite code <b>{t.code}</b>{' '}
-                    <button
-                      className="link"
-                      data-guide="Copy"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(t.code)
-                          set(true)
-                        } catch {
-                          set(false)
-                        }
-                      }}
-                    >
-                      <Copy />
-                      {copied ? 'Copied' : 'Copy'}
-                    </button>
-                    <div>Share privately. Anyone with this code can join.</div>
-                  </div>
+                  <>
+                    <Recruit team={t} start={start} busy={busy} act={Click} />
+                    <div className="note">
+                      Invite code <b>{t.code}</b>{' '}
+                      <button
+                        className="link"
+                        data-guide="Copy"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(t.code)
+                            set(true)
+                          } catch {
+                            set(false)
+                          }
+                        }}
+                      >
+                        <Copy />
+                        {copied ? 'Copied' : 'Copy'}
+                      </button>
+                      <div>
+                        Share privately. Anyone with this code can join.
+                      </div>
+                    </div>
+                  </>
                 )}
                 {t.requests.map((r) => (
                   <div className="team-pending" key={r.id}>
@@ -1065,6 +1146,7 @@ function Entry({
           !t &&
           open(e) && (
             <>
+              {inbox}
               {pending.map((r) => (
                 <div key={r.id} className="note team-pending">
                   Request pending · {r.name}{' '}
@@ -2271,6 +2353,9 @@ function App() {
   const { events, teams, user, saved, pending } = d,
     explore = page === 'Explore',
     organizing = page === 'Organize' && user
+  const hasInvitations = d.invitations.length > 0
+  const showInbox =
+    page === 'My teams' && (hasInvitations || d.discoverable.length > 0)
   const e = events.find((x) => x.id === eid),
     team = (x) => teams.find((t) => t.eid === x.id),
     request = (x) => pending.find((t) => t.eid === x.id)
@@ -2323,11 +2408,12 @@ function App() {
     guidePoint.current = { id: item.id, from }
     show(item)
   }
-  function chooseTeam(team, preferences, from) {
-    const target = team ? 'join' : 'create'
-    const id = team?.eid || eid
+  function chooseTeam(team, preferences, from, mode, eventId) {
+    const discover = mode === 'discover'
+    const target = team || discover ? 'join' : 'create'
+    const id = team?.eid || eventId || eid
     guidePoint.current = { id, from, panel: target }
-    setChosen({ tid: team?.id, preferences })
+    setChosen({ tid: team?.id, preferences, discover })
     event(id)
     go(target, true)
   }
@@ -2412,7 +2498,7 @@ function App() {
             : sort === 'Deadline'
               ? a.closes - b.closes
               : sort === 'Prize pool'
-                ? (b.prize || 0) - (a.prize || 0)
+                ? (a.currency || 'USD').localeCompare(b.currency || 'USD') || (b.prize || 0) - (a.prize || 0)
                 : Number(!!match(b)) - Number(!!match(a)),
         )
   const entry = ['details', 'join', 'create', 'submit'].includes(panel)
@@ -2436,6 +2522,10 @@ function App() {
         chooseTeam,
       }}
       data={d}
+      busy={!!busy}
+      onInvite={({ tid, eid, candidate }) =>
+        act({ op: 'invite', tid, eid, candidate })
+      }
       shortlist={picks || null}
       ai={d.ai}
       event={entry ? e : null}
@@ -2462,6 +2552,16 @@ function App() {
               <button
                 key={name}
                 data-guide={name}
+                className={
+                  name === 'My teams' && hasInvitations
+                    ? 'has-invitations'
+                    : undefined
+                }
+                aria-description={
+                  name === 'My teams' && hasInvitations
+                    ? 'New team invitations'
+                    : undefined
+                }
                 aria-current={page === name ? 'page' : undefined}
                 onClick={() => navTo(name)}
               >
@@ -2615,7 +2715,7 @@ function App() {
                     'My events':
                       'Confirmed entries only. Open a competition to see your registration and project deadline.',
                     'My teams':
-                      'Your teams and pending requests across competitions.',
+                      'Your teams, invitations and pending requests across competitions.',
                     Saved:
                       'Your bookmarks are private. Saving a competition doesn’t register you.',
                   }[page]
@@ -2635,6 +2735,22 @@ function App() {
                 {err}
               </p>
             )}
+            {showInbox && (
+              <div className="invite-inbox">
+                <Invitations
+                  invitations={d.invitations}
+                  {...{ events, show, busy, act }}
+                />
+                {d.discoverable.length > 0 && <h3>Open to invitations</h3>}
+                {d.discoverable.map((profile) => (
+                  <Discoverability
+                    key={profile.eid}
+                    event={events.find((event) => event.id === profile.eid)}
+                    {...{ profile, show, busy, act }}
+                  />
+                ))}
+              </div>
+            )}
             <section className="cards">
               {list.map((x) => (
                 <Card
@@ -2653,7 +2769,7 @@ function App() {
                 />
               ))}
             </section>
-            {!list.length && (
+            {!list.length && !showInbox && (
               <div className="empty">
                 <Compass size={36} />
                 <h3>
@@ -2665,6 +2781,13 @@ function App() {
                         ? 'No saved competitions yet'
                         : 'No teams yet'}
                 </h3>
+                {page === 'My teams' && (
+                  <p className="max-w-md text-sm text-slate-600">
+                    Open a competition and choose Create team to recruit
+                    members, or Join a team to find teammates and get
+                    invitations.
+                  </p>
+                )}
                 <button className="btn" onClick={() => navTo('Explore')}>
                   {explore ? 'Reset filters' : 'Explore competitions'}
                 </button>

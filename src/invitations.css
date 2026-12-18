@@ -1,0 +1,82 @@
+@layer components {
+  .invite-section {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .invite-section h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+  }
+  .invite-section p {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .invite-section .link {
+    width: fit-content;
+    min-height: 36px;
+    text-align: left;
+  }
+  .invite-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+  }
+  .invite-row > div > .link {
+    display: flex;
+  }
+  .invite-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px 16px;
+    flex-wrap: wrap;
+  }
+  .invite-actions .link:last-child {
+    color: var(--muted);
+  }
+  .invite-inbox {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .invite-inbox .invite-section,
+  .modal form + .invite-section {
+    margin-top: 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--field);
+    padding: 16px;
+  }
+  .invite-inbox .invite-section {
+    margin-top: 0;
+  }
+  .invite-inbox .team-prefs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+  }
+  .has-invitations::before {
+    content: '';
+    position: absolute;
+    top: calc(50% - 15px);
+    right: -5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent1);
+  }
+  @media (max-width: 620px) {
+    .has-invitations::before {
+      top: 6px;
+      right: calc(50% - 16px);
+    }
+  }
+}
