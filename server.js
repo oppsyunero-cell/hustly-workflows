@@ -1010,7 +1010,70 @@ if (env.SEED_DEMO === '1' && !get('SELECT 1 FROM listings')) {
     Date.now(),
   ).lastInsertRowid
   organize(org, { op: 'samples', lid })
+  // The demo video overrides Pixel Pho's screening score to 40.
+  const pixel = get("SELECT id FROM teams WHERE eid=? AND name='Pixel Pho' AND sample=1", 'L' + lid)
+  if (pixel) run('INSERT OR IGNORE INTO reviews(tid,override) VALUES(?,40)', pixel.id)
 }
+// SEED_DEMO=1: the free host loses its disk on every restart, so rebuild the competition
+// shown in the demo video ("Green Campus Pitch 2027") each time the server starts.
+if (env.SEED_DEMO === '1' && env.SEED_VIDEO !== '0' &&
+  !get("SELECT 1 FROM listings l JOIN users u ON u.id=l.owner WHERE u.email='btc.greencampus5@example.test'")) transaction(() => {
+  const now = Date.now()
+  run("INSERT OR IGNORE INTO users(email,name) VALUES('btc.greencampus5@example.test','CLB Khởi nghiệp Xanh')")
+  run("INSERT OR IGNORE INTO users(email,name) VALUES('minhanh.sv@example.test','Minh Anh')")
+  const org = get("SELECT id FROM users WHERE email='btc.greencampus5@example.test'").id
+  const student = get("SELECT id FROM users WHERE email='minhanh.sv@example.test'").id
+  const rules = 'Điều 2. Đội thi gồm từ 1 đến 3 thành viên là sinh viên đang học tại Hà Nội. Điều 3. Hạn đăng ký: 23:59 ngày 10/01/2027. Điều 4. Hạn nộp bài pitch: 23:59 ngày 15/02/2027. Điều 5. Chung kết diễn ra ngày 01/03/2027 tại Hà Nội.'
+  const d = ai.normalize(
+    {
+      title: 'Green Campus Pitch 2027',
+      host: 'CLB Khởi nghiệp Xanh',
+      type: 'Pitch / Startup',
+      location: 'Hà Nội',
+      min: 1,
+      max: 3,
+      prize: 5000000,
+      currency: 'VND',
+      registration_deadline: '2027-01-10',
+      submission_deadline: '2027-02-15',
+      rules,
+      summary:
+        'Cuộc thi pitch ý tưởng khởi nghiệp xanh dành cho sinh viên các trường đại học tại Hà Nội. Thi theo đội từ 1 đến 3 người, nộp bài pitch trước 23:59 ngày 15/02/2027, chung kết ngày 01/03/2027 tại Hà Nội. Giải nhất 5.000.000 đồng.',
+      eligibility: ['Sinh viên đang học tại các trường đại học ở Hà Nội', 'Đội từ 1 đến 3 thành viên'],
+      timeline: [
+        { label: 'Hạn đăng ký', date: '2027-01-10', detail: '23:59' },
+        { label: 'Hạn nộp bài pitch', date: '2027-02-15', detail: '23:59' },
+        { label: 'Chung kết', date: '2027-03-01', detail: 'Tại Hà Nội' },
+      ],
+      judging: [
+        { criterion: 'Tính khả thi', weight: 40, description: 'Ý tưởng có thể triển khai với nguồn lực thực tế.' },
+        { criterion: 'Tác động môi trường', weight: 30, description: 'Mức độ cải thiện môi trường của giải pháp.' },
+        { criterion: 'Trình bày', weight: 30, description: 'Bài pitch rõ ràng, thuyết phục.' },
+      ],
+      faq: [],
+      issues: [],
+    },
+    kinds,
+  )
+  const lid = run(
+    'INSERT INTO listings(owner,brief,draft,published,updated) VALUES(?,?,?,?,?)',
+    org, 'Seeded from the demo video.', JSON.stringify({ ...d, rules, conflicts: [] }), now, now,
+  ).lastInsertRowid
+  const eid = 'L' + lid
+  run(
+    "INSERT INTO questions(eid,uid,q,a,by,source_field,quote,escalated,at) VALUES(?,?,?,?,'ai','rules',?,0,?)",
+    eid, student, 'Đội tối đa mấy người?', 'Tối đa 3 người.',
+    'Điều 2. Đội thi gồm từ 1 đến 3 thành viên là sinh viên đang học tại Hà Nội.', now - 120000,
+  )
+  const q = 'Có được dùng AI để làm slide pitch không?',
+    a = 'Được, nhưng hãy ghi rõ công cụ đã dùng trong phần thuyết trình.'
+  const qid = run(
+    "INSERT INTO questions(eid,uid,q,a,by,escalated,at) VALUES(?,?,?,?,'organizer',1,?)",
+    eid, student, q, a, now - 60000,
+  ).lastInsertRowid
+  run('UPDATE listings SET draft=? WHERE id=?',
+    JSON.stringify({ ...d, rules, conflicts: [], faq: [{ qid: Number(qid), q, a }] }), lid)
+})
 // Fictional captains have no phone or email and cannot sign in. Seeding is idempotent.
 function createDemoTeam(team, listed) {
   const ids = team.people.map(p => run('INSERT INTO users(name) VALUES(?)', p.name).lastInsertRowid)

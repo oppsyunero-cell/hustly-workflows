@@ -292,6 +292,23 @@ test('Only changes to judging names or weights invalidate all reviews and overri
   }
 })
 
+test('Every start rebuilds the competition shown in the demo video', async (t) => {
+  const { api, account } = await boot(t, 4376, { SEED_DEMO: '1' })
+  const e = (await api()).events.find((e) => e.title === 'Green Campus Pitch 2027')
+  assert.ok(e, 'Green Campus Pitch 2027 is listed')
+  const { cookie, listings: [l] } = await account('btc.greencampus5@example.test')
+  assert.equal(l.draft.max, 3)
+  assert.equal(l.draft.registration_deadline, '2027-01-10')
+  assert.deepEqual(l.draft.judging.map((j) => j.weight), [40, 30, 30])
+  assert.equal(l.checks.length, 0)
+  assert.deepEqual(l.questions.map((q) => q.by).sort(), ['ai', 'organizer'])
+  assert.match(l.draft.faq[0].a, /ghi rõ công cụ/)
+  const org = await account('organizer@example.test')
+  const pixel = org.listings[0].entries.find((x) => x.team === 'Pixel Pho')
+  assert.equal(pixel.review.override, 40)
+  assert.ok(cookie)
+})
+
 async function mockLive(t, port) {
   const ai = createServer().listen(0, '127.0.0.1')
   t.after(() => ai.close())
@@ -552,7 +569,8 @@ test('Organizer hourly IP limit survives account changes and uses the trusted pr
 for (const live of [false, true]) {
   const mode = live ? 'mock OpenAI' : 'simulation'
   const setup = async (t, contexts) => {
-    if (!live) return boot(t, 4389, { SEED_DEMO: '1' })
+    // Only the original seed listing, so the ranking stays comparable.
+    if (!live) return boot(t, 4389, { SEED_DEMO: '1', SEED_VIDEO: '0' })
     return guideMock(t, 4389, (body, res) => {
       const context = guideContext(body.input)
       contexts.push(context)
@@ -562,7 +580,7 @@ for (const live of [false, true]) {
         target: '', picks: match ? [match.id] : [], teamIntent: 'none',
       })
       res.end(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }))
-    }, { OPENAI_API_KEY: 'local-test' })
+    }, { OPENAI_API_KEY: 'local-test', SEED_VIDEO: '0' })
   }
 
   test('Guide ranks student startups first and explains how to join in ' + mode, async (t) => {
